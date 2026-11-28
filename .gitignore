@@ -10,7 +10,6 @@ wheels/
 .venv
 _docs
 db.sqlite3
-00*.py
 
 # Node / React
 node_modules/
