@@ -4,13 +4,13 @@ import { useAuth } from './use-auth'
 
 function AuthLoading() {
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="text-center">
+    <div className="auth-page">
+      <div className="auth-page__loading">
         <Logo />
         <div
           role="status"
           aria-label="Checking your session"
-          className="mx-auto mt-10 h-8 w-8 animate-spin rounded-full border-2 border-[#dce4d4] border-t-[#315747]"
+          className="spinner spinner--spaced"
         />
       </div>
     </div>
@@ -40,14 +40,12 @@ export function RequireAuth() {
 
   if (status === 'error') {
     return (
-      <div className="flex min-h-screen items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-xl border border-[#e0e3d7] bg-white p-8 text-center">
+      <div className="auth-page">
+        <div className="auth-card auth-card--center">
           <Logo />
-          <h1 className="mt-8 text-2xl font-semibold">Error on authentication</h1>
-          <p className="mt-3 text-sm leading-relaxed text-[#73786b]">
-            Try again in a moment.
-          </p>
-          <Button variant="secondary" className="mt-6 w-full" onClick={() => void refresh()}>
+          <h1 className="auth-card__title auth-card__title--spaced">Error on authentication</h1>
+          <p className="auth-card__copy">Try again in a moment.</p>
+          <Button variant="secondary" className="button--full" onClick={() => void refresh()}>
             Try again
           </Button>
         </div>

@@ -1,55 +1,82 @@
 import { useEffect, useRef } from 'react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import type { Status } from '../lib/types'
+import { getCategory } from '../lib/categories'
+import type { NamedUser, Status } from '../lib/types'
 import { Icon } from './Icon'
 
-export const inputClass =
-  'mt-2 min-h-11 w-full rounded-lg border border-[#dcded4] bg-white px-3 py-2.5 text-sm outline-offset-2'
+export const inputClass = 'field__input'
 
 export type AvatarSize = 'small' | 'normal' | 'large'
 
 export type AvatarProps = {
   name: string
-  color?: string
+  seed?: string
   size?: AvatarSize
 }
 
-const avatarSizeClass: Record<AvatarSize, string> = {
-  small: 'h-7 w-7 text-[12px]',
-  normal: 'h-9 w-9 text-[12px]',
-  large: 'h-12 w-12 text-base',
+const avatarToneCount = 6
+
+/** Stable, frontend-only tone selection. No color data comes from the API. */
+function avatarTone(seed: string): number {
+  let hash = 0
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0
+  }
+  return hash % avatarToneCount
 }
 
-export function Avatar({ name, color = '#e5ecd8', size = 'normal' }: AvatarProps) {
+export function Avatar({ name, seed = name, size = 'normal' }: AvatarProps) {
   const initials = name
-    .split(' ')
+    .trim()
+    .split(/\s+/)
     .map((part) => part[0])
+    .filter(Boolean)
     .join('')
+    .slice(0, 2)
 
   return (
     <span
       title={name}
       aria-label={name}
-      style={{ backgroundColor: color }}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-[#514d42] ${avatarSizeClass[size]}`}
+      className={`avatar avatar--${size} avatar--tone-${avatarTone(seed)}`}
     >
-      {initials}
+      {initials || '?'}
     </span>
   )
 }
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger'
+export function AvatarStack({
+  users,
+  count = users.length,
+  max = 3,
+}: {
+  users: NamedUser[]
+  count?: number
+  max?: number
+}) {
+  const shown = users.slice(0, max)
+  const extra = count - shown.length
+
+  return (
+    <span className="avatar-stack" aria-label={`${count} interested people`}>
+      {shown.map((user, index) => (
+        <Avatar
+          key={`${user.id}-${index}`}
+          name={`${user.firstName} ${user.lastName}`.trim()}
+          seed={user.id}
+          size="small"
+        />
+      ))}
+      {extra > 0 && <span className="avatar avatar--small avatar-stack__more">+{extra}</span>}
+    </span>
+  )
+}
+
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant
   children: ReactNode
-}
-
-const buttonVariantClass: Record<ButtonVariant, string> = {
-  primary: 'bg-[#315747] text-white hover:bg-[#254838]',
-  secondary:
-    'border border-[#dedfd5] bg-white text-[#3d453b] hover:bg-[#f5f5ef]',
-  danger: 'bg-[#a83e32] text-white hover:bg-[#8b3027]',
 }
 
 export function Button({
@@ -60,11 +87,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   return (
-    <button
-      {...props}
-      type={type}
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${buttonVariantClass[variant]} ${className}`}
-    >
+    <button {...props} type={type} className={`button button--${variant} ${className}`.trim()}>
       {children}
     </button>
   )
@@ -72,9 +95,9 @@ export function Button({
 
 export function Logo() {
   return (
-    <div className="flex items-center gap-2.5 text-[#315747]">
-      <span className="flex h-9 w-9 items-center justify-center rounded-[11px] bg-[#315747] text-[#f1f2df]">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <div className="logo">
+      <span className="logo__mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
           <path
             d="M5 17V8a3 3 0 0 1 3-3h9M5 11h10M11 19V9m0 10h7"
             stroke="currentColor"
@@ -84,33 +107,34 @@ export function Logo() {
           <circle cx="19" cy="5" r="2" fill="#d7dca7" />
         </svg>
       </span>
-      <span className="text-[25px] font-bold tracking-[-1.2px]">
-        FlexTime<span className="text-[#a0ad77]">.</span>
+      <span className="logo__word">
+        FlexTime<span className="logo__dot">.</span>
       </span>
     </div>
   )
 }
 
-const statusChipClass: Record<Status, string> = {
-  Open: 'bg-[#edf3fa] text-[#43668e]',
-  Confirmed: 'bg-[#eaf2e9] text-[#3f6a46]',
-  Closed: 'bg-[#faf0da] text-[#8b6521]',
-  Cancelled: 'bg-[#f0efec] text-[#706e69]',
-}
-
 export function StatusChip({ status }: { status: Status }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium whitespace-nowrap ${statusChipClass[status]}`}
-    >
+    <span className={`status-chip status-chip--${status.toLowerCase()}`}>
       {status === 'Confirmed' ? (
         <Icon name="check" size={12} />
       ) : status === 'Closed' ? (
         <Icon name="lock" size={11} />
       ) : (
-        <span className="h-1.5 w-1.5 rounded-full bg-current" />
+        <span className="status-chip__dot" aria-hidden="true" />
       )}
       {status}
+    </span>
+  )
+}
+
+export function CategoryChip({ value }: { value: string }) {
+  const category = getCategory(value)
+  return (
+    <span className={`category-chip category-chip--${category.tint}`}>
+      <Icon name={category.icon} size={14} />
+      <span className="u-truncate">{category.label}</span>
     </span>
   )
 }
@@ -178,7 +202,7 @@ export function Modal({ title, children, close }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#202b254d] p-3 sm:items-center"
+      className="modal-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close()
       }}
@@ -189,13 +213,13 @@ export function Modal({ title, children, close }: ModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[#e5e4dc] bg-[#faf8f5] p-6 shadow-lg"
+        className="modal-panel"
       >
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+        <div className="modal-panel__head">
+          <h2 className="modal-panel__title">{title}</h2>
           <button
             aria-label="Close dialog"
-            className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#ecece3]"
+            className="icon-button"
             onClick={close}
           >
             <Icon name="close" />
@@ -228,8 +252,8 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   return (
     <Modal title={title} close={onCancel}>
-      <p className="break-words text-sm leading-relaxed text-[#717967]">{text}</p>
-      <div className="mt-7 flex justify-end gap-2">
+      <p className="confirm-dialog__text">{text}</p>
+      <div className="dialog-actions">
         <Button variant="secondary" onClick={onCancel}>
           {cancelLabel}
         </Button>
@@ -262,21 +286,18 @@ export function Toast({ text, undo, onDismiss, duration = 6000 }: ToastProps) {
   }, [duration, text])
 
   return (
-    <div
-      role="status"
-      className="fixed bottom-24 left-1/2 z-[70] flex w-[calc(100%-32px)] max-w-lg -translate-x-1/2 items-center gap-3 rounded-xl border border-[#d7dfca] bg-[#f0f4e8] px-4 py-3 text-sm text-[#395832] shadow-sm md:bottom-7"
-    >
+    <div className="toast" role="status">
       <Icon name="check" size={18} />
-      <span className="flex-1">{text}</span>
+      <span className="toast__text">{text}</span>
       {undo && (
-        <button className="min-h-11 font-semibold underline" onClick={undo}>
+        <button className="toast__action" onClick={undo}>
           Undo
         </button>
       )}
       <button
         aria-label="Dismiss notification"
         onClick={onDismiss}
-        className="flex h-11 w-9 items-center justify-center"
+        className="toast__dismiss"
       >
         <Icon name="close" size={16} />
       </button>

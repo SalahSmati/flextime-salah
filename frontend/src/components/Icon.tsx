@@ -89,7 +89,7 @@ export function Icon({ name, size = 20, className = '' }: IconProps) {
       size={size}
       strokeWidth={1.65}
       aria-hidden="true"
-      className={`shrink-0 ${className}`}
+      className={`icon ${className}`.trim()}
     />
   )
 }

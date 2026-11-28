@@ -35,39 +35,32 @@ export function SignInPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-md">
+    <div className="auth-page">
+      <div className="auth-card">
         <Logo />
-        <div className="mt-10 rounded-xl border border-[#e0e3d7] bg-white p-8">
+        <div className="auth-card__panel">
           {sent ? (
             <>
-              <div className="mb-6 inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#eff2e5]">
+              <div className="auth-card__icon">
                 <Icon name="link" size={25} />
               </div>
-              <h1 className="text-2xl font-semibold">Check your email</h1>
-              <p className="mb-6 mt-3 text-sm leading-relaxed text-[#73786b]">
-                We sent a sign-in link to {email}. Open it to find your people.
+              <h1 className="auth-card__title">Check your email</h1>
+              <p className="auth-card__copy">
+                We sent a sign-in link to {email}.
               </p>
-              <Button
-                variant="secondary"
-                className="w-full"
-                onClick={() => setSent(false)}
-              >
+              <Button variant="secondary" className="button--full" onClick={() => setSent(false)}>
                 Use another email
               </Button>
             </>
           ) : (
             <>
-              
-              <h1 className="mb-3 mt-3 text-3xl font-semibold tracking-tight">
-                {mode === 'signup' ? 'Find time for your people.' : 'Good to see you again.'}
+              <h1 className="auth-card__title auth-card__title--large">
+                {mode === 'signup' ? 'Create an account' : 'Sign in'}
               </h1>
-              <p className="mb-7 text-sm text-[#73786b]">
-                No passwords. Just a little link in your inbox.
-              </p>
-              <form onSubmit={(event) => void onSubmit(event)} className="space-y-4">
-                  <label className="block text-sm">
-                  Your email
+              <p className="auth-card__copy">We’ll email you a sign-in link.</p>
+              <form onSubmit={(event) => void onSubmit(event)} className="form-stack">
+                <label className="field">
+                  <span className="field__label">Your email</span>
                   <input
                     type="email"
                     required
@@ -79,9 +72,9 @@ export function SignInPage() {
                   />
                 </label>
                 {mode === 'signup' && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="text-sm">
-                      First name
+                  <div className="field-row">
+                    <label className="field">
+                      <span className="field__label">First name</span>
                       <input
                         required
                         name="first"
@@ -91,8 +84,8 @@ export function SignInPage() {
                         className={inputClass}
                       />
                     </label>
-                    <label className="text-sm">
-                      Last name
+                    <label className="field">
+                      <span className="field__label">Last name</span>
                       <input
                         required
                         name="last"
@@ -104,19 +97,18 @@ export function SignInPage() {
                     </label>
                   </div>
                 )}
-              
                 {error && (
-                  <p role="alert" className="text-sm text-[#a13f34]">
+                  <p role="alert" className="field__error">
                     {error}
                   </p>
                 )}
-                <Button type="submit" disabled={busy} className="w-full">
+                <Button type="submit" disabled={busy} className="button--full">
                   {busy ? 'Sending your link…' : 'Send me a sign-in link'}
                   {!busy && <Icon name="arrow" size={16} />}
                 </Button>
               </form>
               <button
-                className="mt-5 min-h-11 w-full text-sm text-[#416449]"
+                className="text-button button--full"
                 onClick={() => {
                   setMode(mode === 'signup' ? 'signin' : 'signup')
                   setError(null)

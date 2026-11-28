@@ -2,7 +2,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { navItems, navLabelForPath } from '../lib/navigation'
 import type { AuthUser } from '../lib/types'
 import { Icon } from './Icon'
-import { Avatar, Button, Logo } from './ui'
+import { Avatar, Logo } from './ui'
 
 const todayLabel = new Date().toLocaleDateString('en-US', {
   weekday: 'long',
@@ -16,51 +16,35 @@ export type SidebarProps = {
   onSignOut?: () => void
 }
 
-export function Sidebar({
-  user,
-  calendarCount = 0,
-  onSignOut,
-}: SidebarProps) {
+export function Sidebar({ user, calendarCount = 0, onSignOut }: SidebarProps) {
   return (
-    <aside className="fixed inset-y-0 left-0 z-20 hidden w-[218px] flex-col border-r border-[#e4e5db] bg-[#f3f3eb] px-5 py-8 md:flex xl:w-[236px]">
+    <aside className="sidebar">
       <Logo />
-      <p className="mb-3 mt-12 px-3 text-[12px] font-medium uppercase tracking-[1.5px] text-[#7f8576]">
-        Make room for life
-      </p>
-      <nav className="space-y-1">
+      <p className="sidebar__label sidebar__label--first">Make room for life</p>
+      <nav className="sidebar__nav" aria-label="Main navigation">
         {navItems.map((item) => (
           <NavLink
             key={item.path}
             to={item.path}
-            className={({ isActive }) =>
-              `flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-sm ${
-                isActive
-                  ? 'bg-[#e1e8d8] font-semibold text-[#36533a]'
-                  : 'text-[#69705f] hover:bg-[#e9ecdf]'
-              }`
-            }
+            className={({ isActive }) => `sidebar__link${isActive ? ' is-active' : ''}`}
           >
             <Icon name={item.icon} size={19} />
-            {item.label}
+            <span className="u-truncate">{item.label}</span>
             {item.label === 'Other calendars' && (
-              <span className="ml-auto text-[12px]">{calendarCount}</span>
+              <span className="sidebar__count">{calendarCount}</span>
             )}
           </NavLink>
         ))}
       </nav>
 
-    
-
-      <div className="mt-auto">
-        <button
-          onClick={onSignOut}
-          className="flex min-h-11 w-full items-center gap-2.5 border-t border-[#dfe3d4] pt-5 text-left"
-        >
-          <Avatar name={user.name} color={user.color} />
-          <span className="flex-1">
-            <span className="block text-sm font-semibold">{user.name}</span>
+      <div className="sidebar__bottom">
+        <button onClick={onSignOut} className="sidebar__account">
+          <Avatar name={user.name} seed={user.id} />
+          <span className="sidebar__account-info">
+            <span className="sidebar__account-name u-truncate">{user.name}</span>
+            <span className="sidebar__account-copy">Your personal space</span>
           </span>
-          <Icon name="logout" size={17} className="text-[#7b8270]" />
+          <Icon name="logout" size={17} />
         </button>
       </div>
     </aside>
@@ -69,45 +53,35 @@ export function Sidebar({
 
 export type TopbarProps = {
   user: AuthUser
-  onNewSlot: () => void
   onAccount: () => void
 }
 
-export function Topbar({ user, onNewSlot, onAccount }: TopbarProps) {
+export function Topbar({ user, onAccount }: TopbarProps) {
   const { pathname } = useLocation()
   const page = navLabelForPath(pathname)
 
   return (
-    <header className="flex h-[76px] items-center justify-between gap-3 border-b border-[#e5e5dc] bg-[#fdfbf8] px-4 sm:px-5 lg:px-8">
-
-      <div className="hidden min-w-0 items-center gap-2 text-sm text-[#7d8275] md:flex">
-        <Icon name="calendar" size={16} className="shrink-0" />
-        <span className="shrink-0">Your space</span>
-        <span className="mx-2 shrink-0 text-[#b8bdaf]">/</span>
-        <span className="truncate text-[#49533f]">{page ?? 'Your space'}</span>
+    <header className="topbar">
+      <div className="topbar__crumb">
+        <Icon name="calendar" size={16} />
+        <span>Your space</span>
+        <span className="topbar__separator" aria-hidden="true">
+          /
+        </span>
+        <span className="topbar__page u-truncate">{page ?? 'Your space'}</span>
       </div>
-      <div className="min-w-0 md:hidden">
+      <div className="topbar__mobile">
         <Logo />
       </div>
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-
-        <span className="hidden text-sm text-[#717765] lg:block">{todayLabel}</span>
+      <div className="topbar__actions">
+        <span className="topbar__today">{todayLabel}</span>
         <button
           aria-label="Account"
           onClick={onAccount}
-          className="shrink-0 rounded-full md:hidden"
+          className="topbar__account"
         >
-          <Avatar name={user.name} color={user.color} />
+          <Avatar name={user.name} seed={user.id} />
         </button>
-
-        <Button
-          aria-label="New slot"
-          onClick={onNewSlot}
-          className="hidden md:inline-flex"
-        >
-          <Icon name="plus" size={18} />
-          <span className="hidden lg:inline">New slot</span>
-        </Button>
       </div>
     </header>
   )
@@ -115,22 +89,15 @@ export function Topbar({ user, onNewSlot, onAccount }: TopbarProps) {
 
 export function BottomNav() {
   return (
-    <nav
-      aria-label="Main navigation"
-      className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-[#e1e4d8] bg-[#faf9f4] px-1 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 md:hidden"
-    >
+    <nav className="bottom-nav" aria-label="Main navigation">
       {navItems.map((item) => (
         <NavLink
           key={item.path}
           to={item.path}
-          className={({ isActive }) =>
-            `flex min-h-12 flex-1 flex-col items-center gap-1 py-1 text-[12px] ${
-              isActive ? 'font-semibold text-[#315747]' : 'text-[#7e8574]'
-            }`
-          }
+          className={({ isActive }) => `bottom-nav__item${isActive ? ' is-active' : ''}`}
         >
           <Icon name={item.icon} size={20} />
-          {item.label}
+          <span className="u-truncate">{item.label}</span>
         </NavLink>
       ))}
     </nav>

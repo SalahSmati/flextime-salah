@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/use-auth'
 import { getAccessibleCalendars } from '../lib/api'
+import { useDashboardActions } from '../lib/dashboard-queries'
 import type { AppShellOutletContext } from '../lib/layout-context'
 import { useApiList } from '../lib/use-api-list'
+import { SlotDialog } from './dashboard-parts'
 import { Icon } from './Icon'
 import { BottomNav, Sidebar, Topbar } from './navigation'
 import { Avatar, Button, ConfirmDialog, Modal, Toast } from './ui'
@@ -17,16 +19,15 @@ export function AppShell() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
+  const [newSlotOpen, setNewSlotOpen] = useState(false)
 
   const dismissToast = useCallback(() => setToast(null), [])
   const showToast = useCallback((text: string, undo?: () => void) => {
     setToast({ text, undo })
   }, [])
 
-  const openNewSlot = useCallback(() => {
-
-  }, [])
-
+  const openNewSlot = useCallback(() => setNewSlotOpen(true), [])
+  const actions = useDashboardActions(showToast)
 
   const handleSignOut = useCallback(async () => {
     try {
@@ -45,7 +46,7 @@ export function AppShell() {
   )
 
   return (
-    <div className="min-h-screen bg-[#faf8f5] text-[#303b2f]">
+    <div className="app-shell">
       {user && (
         <Sidebar
           user={user}
@@ -53,15 +54,14 @@ export function AppShell() {
           onSignOut={() => setConfirmSignOut(true)}
         />
       )}
-      <div className="md:ml-[218px] xl:ml-[236px]">
+      <div className="app-shell__body">
         {user && (
           <Topbar
             user={user}
-            onNewSlot={openNewSlot}
             onAccount={() => setAccountOpen(true)}
           />
         )}
-        <main className="mx-auto max-w-[1600px] px-4 pb-28 pt-7 sm:px-6 md:pb-8 lg:px-8 lg:pt-8">
+        <main className="app-main">
           <Outlet context={outletContext} />
         </main>
       </div>
@@ -69,24 +69,32 @@ export function AppShell() {
       <BottomNav />
       <Button
         onClick={openNewSlot}
-        className="fixed bottom-[94px] right-5 z-20 rounded-full px-5 shadow-sm md:hidden"
+        className="fab"
+        aria-label="New slot"
       >
-        <Icon name="plus" size={18} />
-        New slot
+        <Icon name="plus" size={22} />
       </Button>
+
+      {newSlotOpen && (
+        <SlotDialog
+          title="New slot"
+          onClose={() => setNewSlotOpen(false)}
+          onSubmit={actions.createSlot}
+        />
+      )}
 
       {accountOpen && user && (
         <Modal title="Your personal space" close={() => setAccountOpen(false)}>
-          <div className="flex items-center gap-3">
-            <Avatar name={user.name} color={user.color} size="large" />
-            <div>
-              <p className="text-sm font-semibold">{user.name}</p>
-              <p className="mt-0.5 text-[12px] text-[#7b8270]">Your personal space</p>
+          <div className="account-card">
+            <Avatar name={user.name} seed={user.id} size="large" />
+            <div className="account-card__info">
+              <p className="account-card__name">{user.name}</p>
+              <p className="account-card__copy">Your personal space</p>
             </div>
           </div>
           <Button
             variant="secondary"
-            className="mt-7 w-full"
+            className="button--full"
             onClick={() => {
               setAccountOpen(false)
               setConfirmSignOut(true)
