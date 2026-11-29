@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from django.db.models import Q
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from calendars.models import CalendarAccess
+from availability.serializers import SlotSerializer
+from availability.services import visible_calendar_slots_queryset
+from calendars.models import Calendar, CalendarAccess
 from calendars.serializers import (
     AccessibleCalendarSerializer,
     ArchiveCalendarSerializer,
@@ -104,3 +107,69 @@ class MyCalendarAccessesView(CacheHeadersMixin, APIView):
             .order_by("first_accessed_at", "id")
         )
         return Response(OwnerCalendarAccessSerializer(qs, many=True).data)
+
+
+class CalendarSlotsView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_cache_policy(self, request, response):  # noqa: ANN001, ARG002
+        return "private_no_cache" if request.method == "GET" else "no_store"
+
+    def get(self, request, calendar_id: int):
+        try:
+            calendar = Calendar.objects.select_related("owner").get(pk=calendar_id)
+        except Calendar.DoesNotExist:
+            return Response({"code": "not_found", "detail": "Not found."}, status=404)
+
+        owner = calendar.owner
+        if owner.id != request.user.id:
+            access = CalendarAccess.objects.filter(creator=owner, visitor=request.user).first()
+            if access is None:
+                return Response({"code": "not_found", "detail": "Not found."}, status=404)
+            # archived -> hidden from list; 404 to avoid leaking existence beyond access
+            if access.archived_by_visitor:
+                return Response({"code": "not_found", "detail": "Not found."}, status=404)
+
+        slots = visible_calendar_slots_queryset(owner=owner, viewer=request.user)
+        serializer = SlotSerializer(slots, many=True, context={"viewer": request.user})
+        return Response(serializer.data)
+
+
+class ConsolidatedCalendarSlotsView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_cache_policy(self, request, response):  # noqa: ANN001, ARG002
+        return "private_no_cache" if request.method == "GET" else "no_store"
+
+    def get(self, request):
+        from availability.models import AvailabilitySlot
+        from availability.services import _cutoff
+
+        cutoff = _cutoff()
+        # Own slots
+        own_q = Q(owner=request.user)
+        # Accessible (non-archived) calendars
+        accesses = CalendarAccess.objects.filter(visitor=request.user, archived_by_visitor=False).select_related("creator")
+        visible_q = Q(pk__in=[])  # none
+        access_qs = []
+        for access in accesses:
+            q = Q(owner_id=access.creator_id)
+            if access.blocked_by_creator and access.blocked_at:
+                q &= Q(created_at__lte=access.blocked_at)
+            access_qs.append(q)
+        if access_qs:
+            combined_access = access_qs[0]
+            for q in access_qs[1:]:
+                combined_access |= q
+            visible_q = combined_access
+
+        slots = (
+            AvailabilitySlot.objects.filter(start_datetime__gte=cutoff)
+            .filter(own_q | visible_q)
+            .select_related("owner")
+            .prefetch_related("activities", "activities__interests")
+            .order_by("start_datetime", "id")
+            .distinct()
+        )
+        serializer = SlotSerializer(slots, many=True, context={"viewer": request.user})
+        return Response(serializer.data)

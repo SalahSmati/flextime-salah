@@ -114,3 +114,66 @@ def cancel_activity(*, owner, activity_id: int) -> ActivitySuggestion:
         slot.save(update_fields=["status", "updated_at"])
 
     return activity
+
+
+@transaction.atomic
+def confirm_activity(*, owner, activity_id: int) -> ActivitySuggestion:
+    activity = _get_owner_activity(owner=owner, activity_id=activity_id)
+    slot = AvailabilitySlot.objects.select_for_update().get(pk=activity.slot_id)
+
+    if activity.status != ActivitySuggestion.Status.OPEN:
+        raise ConflictError("Only open activities can be confirmed.")
+    if slot.status != AvailabilitySlot.Status.OPEN:
+        raise ConflictError("Only activities in open slots can be confirmed.")
+
+    # Cancel all other activities in slot first to satisfy unique confirmed/closed constraint.
+    ActivitySuggestion.objects.filter(slot=slot).exclude(pk=activity.pk).exclude(
+        status=ActivitySuggestion.Status.CANCELLED
+    ).update(status=ActivitySuggestion.Status.CANCELLED)
+
+    activity.status = ActivitySuggestion.Status.CONFIRMED
+    activity.save(update_fields=["status", "updated_at"])
+
+    slot.status = AvailabilitySlot.Status.CONFIRMED
+    slot.save(update_fields=["status", "updated_at"])
+    activity.slot = slot
+    return activity
+
+
+@transaction.atomic
+def close_activity(*, owner, activity_id: int) -> ActivitySuggestion:
+    activity = _get_owner_activity(owner=owner, activity_id=activity_id)
+    slot = AvailabilitySlot.objects.select_for_update().get(pk=activity.slot_id)
+
+    if activity.status != ActivitySuggestion.Status.CONFIRMED:
+        raise ConflictError("Only confirmed activities can be closed.")
+    if slot.status != AvailabilitySlot.Status.CONFIRMED:
+        raise ConflictError("Only confirmed slots can be closed through their confirmed activity.")
+
+    activity.status = ActivitySuggestion.Status.CLOSED
+    activity.save(update_fields=["status", "updated_at"])
+
+    slot.status = AvailabilitySlot.Status.CLOSED
+    slot.save(update_fields=["status", "updated_at"])
+    activity.slot = slot
+    return activity
+
+
+@transaction.atomic
+def reopen_activity(*, owner, activity_id: int) -> ActivitySuggestion:
+    """Stage 0 decision: explicit reopen action for Closed->Confirmed."""
+    activity = _get_owner_activity(owner=owner, activity_id=activity_id)
+    slot = AvailabilitySlot.objects.select_for_update().get(pk=activity.slot_id)
+
+    if activity.status != ActivitySuggestion.Status.CLOSED:
+        raise ConflictError("Only closed activities can be reopened.")
+    if slot.status != AvailabilitySlot.Status.CLOSED:
+        raise ConflictError("Only closed slots can be reopened through their closed activity.")
+
+    activity.status = ActivitySuggestion.Status.CONFIRMED
+    activity.save(update_fields=["status", "updated_at"])
+
+    slot.status = AvailabilitySlot.Status.CONFIRMED
+    slot.save(update_fields=["status", "updated_at"])
+    activity.slot = slot
+    return activity

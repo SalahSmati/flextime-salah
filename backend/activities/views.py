@@ -16,7 +16,10 @@ from activities.services import (
     ActivityUpdateData,
     _get_owner_activity,
     cancel_activity,
+    close_activity,
+    confirm_activity,
     create_activity,
+    reopen_activity,
     update_activity,
 )
 from common.caching import CacheHeadersMixin
@@ -81,4 +84,31 @@ class ActivityCancelView(CacheHeadersMixin, APIView):
 
     def post(self, request, pk: int):
         activity = cancel_activity(owner=request.user, activity_id=pk)
+        return Response(ActivitySerializer(activity).data)
+
+
+class ActivityConfirmView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    cache_policy = "no_store"
+
+    def post(self, request, pk: int):
+        activity = confirm_activity(owner=request.user, activity_id=pk)
+        return Response(ActivitySerializer(activity).data)
+
+
+class ActivityCloseView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    cache_policy = "no_store"
+
+    def post(self, request, pk: int):
+        activity = close_activity(owner=request.user, activity_id=pk)
+        return Response(ActivitySerializer(activity).data)
+
+
+class ActivityReopenView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+    cache_policy = "no_store"
+
+    def post(self, request, pk: int):
+        activity = reopen_activity(owner=request.user, activity_id=pk)
         return Response(ActivitySerializer(activity).data)

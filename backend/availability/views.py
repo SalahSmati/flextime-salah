@@ -13,6 +13,7 @@ from availability.services import (
     SlotUpdateData,
     cancel_slot,
     create_slot,
+    get_visible_slot_for_viewer,
     my_slots_queryset,
     update_slot_times,
 )
@@ -27,7 +28,7 @@ class SlotListCreateView(CacheHeadersMixin, APIView):
 
     def get(self, request):  # noqa: ANN001, ANN201
         slots = my_slots_queryset(owner=request.user)
-        serializer = SlotSerializer(slots, many=True)
+        serializer = SlotSerializer(slots, many=True, context={"viewer": request.user})
         return Response(serializer.data)
 
     def post(self, request):  # noqa: ANN001, ANN201
@@ -40,7 +41,8 @@ class SlotListCreateView(CacheHeadersMixin, APIView):
                 end_datetime=serializer.validated_data["end_datetime"],
             ),
         )
-        return Response(SlotSerializer(slot).data, status=status.HTTP_201_CREATED)
+        slot = AvailabilitySlot.objects.prefetch_related("activities").get(pk=slot.pk)
+        return Response(SlotSerializer(slot, context={"viewer": request.user}).data, status=status.HTTP_201_CREATED)
 
 
 class SlotDetailView(CacheHeadersMixin, APIView):
@@ -49,7 +51,7 @@ class SlotDetailView(CacheHeadersMixin, APIView):
     def get_cache_policy(self, request, response):  # noqa: ANN001, ARG002
         return "private_no_cache" if request.method == "GET" else "no_store"
 
-    def get_object(self, request, pk):  # noqa: ANN001, ANN201
+    def get_owner_object(self, request, pk):  # noqa: ANN001, ANN201
         return get_object_or_404(
             AvailabilitySlot.objects.prefetch_related("activities"),
             pk=pk,
@@ -57,11 +59,11 @@ class SlotDetailView(CacheHeadersMixin, APIView):
         )
 
     def get(self, request, pk):  # noqa: ANN001, ANN201
-        slot = self.get_object(request, pk)
-        return Response(SlotSerializer(slot).data)
+        slot = get_visible_slot_for_viewer(pk=pk, viewer=request.user)
+        return Response(SlotSerializer(slot, context={"viewer": request.user}).data)
 
     def patch(self, request, pk):  # noqa: ANN001, ANN201
-        slot = self.get_object(request, pk)
+        slot = self.get_owner_object(request, pk)
         serializer = SlotUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         slot = update_slot_times(
@@ -72,7 +74,7 @@ class SlotDetailView(CacheHeadersMixin, APIView):
             ),
         )
         slot = AvailabilitySlot.objects.prefetch_related("activities").get(pk=slot.pk)
-        return Response(SlotSerializer(slot).data)
+        return Response(SlotSerializer(slot, context={"viewer": request.user}).data)
 
 
 class SlotCancelView(CacheHeadersMixin, APIView):
@@ -82,5 +84,5 @@ class SlotCancelView(CacheHeadersMixin, APIView):
     def post(self, request, pk):  # noqa: ANN001, ANN201
         slot = get_object_or_404(AvailabilitySlot.objects.prefetch_related("activities"), pk=pk, owner=request.user)
         slot = cancel_slot(slot=slot)
-        slot = AvailabilitySlot.objects.prefetch_related("activities").get(pk=slot.pk)
-        return Response(SlotSerializer(slot).data)
+        slot = AvailabilitySlot.objects.prefetch_related("activities", "activities__interests").get(pk=slot.pk)
+        return Response(SlotSerializer(slot, context={"viewer": request.user}).data)

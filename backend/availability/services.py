@@ -7,8 +7,9 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import exceptions
 
-from activities.models import ActivitySuggestion
+from activities.models import ActivitySuggestion, Interest
 from availability.models import AvailabilitySlot
+from calendars.models import CalendarAccess
 from common.exceptions import ConflictError
 
 
@@ -71,10 +72,96 @@ def cancel_slot(*, slot: AvailabilitySlot) -> AvailabilitySlot:
     return slot
 
 
+def _cutoff():
+    return timezone.now() - timezone.timedelta(days=7)
+
+
 def my_slots_queryset(*, owner):
-    cutoff = timezone.now() - timezone.timedelta(days=7)
     return (
-        AvailabilitySlot.objects.filter(owner=owner, start_datetime__gte=cutoff)
+        AvailabilitySlot.objects.filter(owner=owner, start_datetime__gte=_cutoff())
         .prefetch_related("activities")
         .order_by("start_datetime", "id")
     )
+
+
+def _active_access(*, creator_id: int, visitor_id: int) -> CalendarAccess | None:
+    try:
+        return CalendarAccess.objects.get(creator_id=creator_id, visitor_id=visitor_id)
+    except CalendarAccess.DoesNotExist:
+        return None
+
+
+def _slot_visible_to_visitor(slot: AvailabilitySlot, access: CalendarAccess) -> bool:
+    # Archived access: not visible in calendar lists/detail through access relationship.
+    if access.archived_by_visitor:
+        return False
+    # Blocked: no newly created slots after blocked_at. Historical preserved.
+    if access.blocked_by_creator and access.blocked_at and slot.created_at > access.blocked_at:
+        return False
+    return True
+
+
+def visible_activities_for_viewer(*, slot: AvailabilitySlot, viewer):
+    """Return activities visible to viewer for a slot. Owner sees all."""
+    activities = list(slot.activities.all())
+    if slot.owner_id == viewer.id:
+        return activities
+
+    visible = []
+    for activity in activities:
+        if activity.status == ActivitySuggestion.Status.CANCELLED:
+            # Cancelled activities hidden from visitors (confirmation losers / cancelled).
+            continue
+        if activity.status == ActivitySuggestion.Status.CLOSED:
+            # Closed confirmed activity: only users who previously expressed interest can see it.
+            if Interest.objects.filter(activity=activity, user=viewer).exists():
+                visible.append(activity)
+            continue
+        # OPEN/CONFIRMED visible
+        visible.append(activity)
+    return visible
+
+
+def visible_calendar_slots_queryset(*, owner, viewer):
+    """Slots on owner's calendar visible to viewer. Viewer can be owner or visitor with access."""
+    if owner.id == viewer.id:
+        return my_slots_queryset(owner=owner)
+
+    access = _active_access(creator_id=owner.id, visitor_id=viewer.id)
+    if access is None or access.archived_by_visitor:
+        return AvailabilitySlot.objects.none()
+
+    qs = (
+        AvailabilitySlot.objects.filter(owner=owner, start_datetime__gte=_cutoff())
+        .prefetch_related("activities", "activities__interests")
+        .order_by("start_datetime", "id")
+    )
+    # Block filter in DB where possible: if blocked, only slots created <= blocked_at.
+    if access.blocked_by_creator and access.blocked_at:
+        qs = qs.filter(created_at__lte=access.blocked_at)
+    return qs
+
+
+def get_visible_slot_for_viewer(*, pk: int, viewer) -> AvailabilitySlot:
+    slot = (
+        AvailabilitySlot.objects.prefetch_related("activities", "activities__interests")
+        .filter(pk=pk)
+        .first()
+    )
+    if slot is None:
+        raise exceptions.NotFound("Not found.")
+
+    if slot.owner_id == viewer.id:
+        return slot
+
+    # The 7-day window applies to visitor-facing calendar views. Owners can
+    # still open the detail of older slots by id; list views filter separately.
+    if slot.start_datetime < _cutoff():
+        raise exceptions.NotFound("Not found.")
+
+    access = _active_access(creator_id=slot.owner_id, visitor_id=viewer.id)
+    if access is None:
+        raise exceptions.NotFound("Not found.")
+    if not _slot_visible_to_visitor(slot, access):
+        raise exceptions.NotFound("Not found.")
+    return slot

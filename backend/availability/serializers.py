@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from activities.models import ActivitySuggestion
 from availability.models import AvailabilitySlot
+from availability.services import visible_activities_for_viewer
 
 
 class ActivityNestedSerializer(serializers.ModelSerializer):
@@ -14,12 +15,13 @@ class ActivityNestedSerializer(serializers.ModelSerializer):
 
 
 class SlotSerializer(serializers.ModelSerializer):
-    activities = ActivityNestedSerializer(many=True, read_only=True)
+    activities = serializers.SerializerMethodField()
 
     class Meta:
         model = AvailabilitySlot
         fields = [
             "id",
+            "owner",
             "start_datetime",
             "end_datetime",
             "status",
@@ -28,6 +30,14 @@ class SlotSerializer(serializers.ModelSerializer):
             "activities",
         ]
         read_only_fields = fields
+
+    def get_activities(self, obj):
+        viewer = self.context.get("viewer")
+        if viewer is None:
+            activities = list(obj.activities.all())
+        else:
+            activities = visible_activities_for_viewer(slot=obj, viewer=viewer)
+        return ActivityNestedSerializer(activities, many=True).data
 
 
 class SlotCreateSerializer(serializers.Serializer):
