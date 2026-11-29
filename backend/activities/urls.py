@@ -5,6 +5,8 @@ from activities.views import (
     ActivityCloseView,
     ActivityConfirmView,
     ActivityDetailView,
+    ActivityInterestListView,
+    ActivityInterestView,
     ActivityReopenView,
     CategoryListView,
     SlotActivityCreateView,
@@ -18,4 +20,6 @@ urlpatterns = [
     path("activities/<int:pk>/confirm/", ActivityConfirmView.as_view(), name="activity-confirm"),
     path("activities/<int:pk>/close/", ActivityCloseView.as_view(), name="activity-close"),
     path("activities/<int:pk>/reopen/", ActivityReopenView.as_view(), name="activity-reopen"),
+    path("activities/<int:pk>/interest/", ActivityInterestView.as_view(), name="activity-interest"),
+    path("activities/<int:pk>/interests/", ActivityInterestListView.as_view(), name="activity-interest-list"),
 ]

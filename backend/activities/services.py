@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from django.db import transaction
 from rest_framework import exceptions
 
-from activities.models import ActivityCategory, ActivitySuggestion
+from activities.models import ActivityCategory, ActivitySuggestion, Interest
 from availability.models import AvailabilitySlot
 from common.exceptions import ConflictError
 
@@ -177,3 +177,52 @@ def reopen_activity(*, owner, activity_id: int) -> ActivitySuggestion:
     slot.save(update_fields=["status", "updated_at"])
     activity.slot = slot
     return activity
+
+
+@transaction.atomic
+def add_interest(*, user, activity_id: int) -> tuple[Interest, bool]:
+    from availability.services import get_visible_slot_for_viewer, visible_activities_for_viewer
+
+    try:
+        activity = ActivitySuggestion.objects.select_related("slot", "slot__owner").get(pk=activity_id)
+    except ActivitySuggestion.DoesNotExist as exc:
+        raise exceptions.NotFound("Not found.") from exc
+
+    if activity.slot.owner_id == user.id:
+        raise ConflictError("You cannot express interest in your own activity.")
+
+    # Must be able to see slot/activity through normal visibility rules.
+    slot = get_visible_slot_for_viewer(pk=activity.slot_id, viewer=user)
+    visible_ids = {a.id for a in visible_activities_for_viewer(slot=slot, viewer=user)}
+    if activity.id not in visible_ids:
+        raise exceptions.NotFound("Not found.")
+
+    interest, created = Interest.objects.get_or_create(user=user, activity=activity)
+    return interest, created
+
+
+@transaction.atomic
+def remove_interest(*, user, activity_id: int) -> None:
+    try:
+        activity = ActivitySuggestion.objects.select_related("slot").get(pk=activity_id)
+    except ActivitySuggestion.DoesNotExist as exc:
+        raise exceptions.NotFound("Not found.") from exc
+
+    # Allow removal if interest exists, even for closed activity (spec: can still remove interest).
+    deleted, _ = Interest.objects.filter(user=user, activity=activity).delete()
+    if deleted:
+        return
+    # If no interest exists, 404 to avoid leaking existence.
+    raise exceptions.NotFound("Not found.")
+
+
+def list_interested_users(*, owner, activity_id: int):
+    try:
+        activity = ActivitySuggestion.objects.select_related("slot").get(pk=activity_id, slot__owner=owner)
+    except ActivitySuggestion.DoesNotExist as exc:
+        raise exceptions.NotFound("Not found.") from exc
+    return (
+        Interest.objects.filter(activity=activity)
+        .select_related("user")
+        .order_by("created_at", "id")
+    )

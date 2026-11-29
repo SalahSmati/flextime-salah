@@ -52,3 +52,16 @@ class ActivityUpdateSerializer(serializers.Serializer):
             if not attrs["title"]:
                 raise serializers.ValidationError({"title": "This field may not be blank."})
         return attrs
+
+
+class InterestedUserSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    first_name = serializers.CharField()
+    last_name = serializers.CharField()
+
+
+class InterestSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    user = InterestedUserSerializer()
+    activity = serializers.IntegerField()
+    created_at = serializers.DateTimeField()
