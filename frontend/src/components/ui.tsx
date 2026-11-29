@@ -139,6 +139,34 @@ export function CategoryChip({ value }: { value: string }) {
   )
 }
 
+export type PageHeaderProps = {
+  eyebrow: string
+  title: string
+  subtitle: string
+  showShare?: boolean
+  shareSlot?: ReactNode
+}
+
+/** Shared page intro. The share slot is opt-in so overview pages stay read-only. */
+export function PageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  showShare = false,
+  shareSlot,
+}: PageHeaderProps) {
+  return (
+    <header className="page-header">
+      <div className="page-header__copy">
+        <p className="page-header__eyebrow">{eyebrow}</p>
+        <h1 className="page-header__title">{title}</h1>
+        <p className="page-header__subtitle">{subtitle}</p>
+      </div>
+      {showShare && shareSlot ? <div className="page-header__aside">{shareSlot}</div> : null}
+    </header>
+  )
+}
+
 export type ModalProps = {
   title: string
   children: ReactNode
@@ -290,7 +318,13 @@ export function Toast({ text, undo, onDismiss, duration = 6000 }: ToastProps) {
       <Icon name="check" size={18} />
       <span className="toast__text">{text}</span>
       {undo && (
-        <button className="toast__action" onClick={undo}>
+        <button
+          className="toast__action"
+          onClick={() => {
+            undo()
+            onDismiss()
+          }}
+        >
           Undo
         </button>
       )}

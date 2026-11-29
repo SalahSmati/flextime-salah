@@ -6,6 +6,7 @@ import { CalendarsPage } from './pages/CalendarsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { MyCalendarPage } from './pages/MyCalendarPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { OtherCalendarsPage } from './pages/OtherCalendarsPage'
 import { SharedCalendarPage } from './pages/SharedCalendarPage'
 import { SignInPage } from './pages/SignInPage'
 import { VerifyLinkPage } from './pages/VerifyLinkPage'
@@ -25,7 +26,9 @@ export default function App() {
             <Route element={<AppShell />}>
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/my-calendar" element={<MyCalendarPage />} />
+              <Route path="/mycalendar" element={<MyCalendarPage />} />
               <Route path="/calendars" element={<CalendarsPage />} />
+              <Route path="/othercalendars" element={<OtherCalendarsPage />} />
             </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />

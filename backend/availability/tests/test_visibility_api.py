@@ -133,10 +133,13 @@ def test_consolidated_calendar_includes_own_and_accessible(api_client):
     api_client.force_authenticate(user=me)
     resp = api_client.get("/api/v1/calendars/consolidated/slots/")
     assert resp.status_code == 200
-    ids = {s["id"] for s in resp.json()}
+    data = {s["id"]: s for s in resp.json()}
+    ids = set(data)
     assert my_slot.id in ids
     assert other_slot.id in ids
     assert stranger_slot.id not in ids
+    assert data[my_slot.id]["owner_name"] == "Me User"
+    assert data[other_slot.id]["owner_name"] == "Other User"
 
 
 @pytest.mark.django_db

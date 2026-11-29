@@ -81,7 +81,15 @@ def prefetch_activities_with_counts():
     """Prefetch activities with their interest counts to avoid per-activity COUNTs."""
     return Prefetch(
         "activities",
-        queryset=ActivitySuggestion.objects.annotate(interested_count=Count("interests")),
+        queryset=ActivitySuggestion.objects.annotate(
+            interested_count=Count("interests")
+        ).prefetch_related(
+            Prefetch(
+                "interests",
+                queryset=Interest.objects.select_related("user"),
+                to_attr="interest_previews",
+            )
+        ),
     )
 
 

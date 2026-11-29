@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { categories } from '../lib/categories'
 import type { DashboardActions } from '../lib/dashboard-queries'
 import { useInterestedUsers } from '../lib/dashboard-queries'
+import { formatTime, todayKey } from '../lib/date-format'
 import type { Activity, ActivityAction, ActivityInput, NamedUser, SlotSummary } from '../lib/types'
 import { Icon } from './Icon'
 import {
@@ -14,13 +15,6 @@ import {
   StatusChip,
 } from './ui'
 
-const todayKey = () => {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
-
-const toTimeInput = (value: string) => (value.length >= 5 ? value.slice(0, 5) : value)
-
 const endError = 'End time needs to be after the start time.'
 
 export type SlotDialogProps = {
@@ -32,8 +26,8 @@ export type SlotDialogProps = {
 
 export function SlotDialog({ title, initial, onClose, onSubmit }: SlotDialogProps) {
   const [date, setDate] = useState(initial?.date ?? todayKey())
-  const [start, setStart] = useState(toTimeInput(initial?.start ?? '09:00'))
-  const [end, setEnd] = useState(toTimeInput(initial?.end ?? '10:00'))
+  const [start, setStart] = useState(formatTime(initial?.start ?? '09:00'))
+  const [end, setEnd] = useState(formatTime(initial?.end ?? '10:00'))
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
 

@@ -31,11 +31,16 @@ export type Activity = {
   description: string
   status: Status
   interestedCount: number
+  /** Viewer-specific fields supplied by the API when available. */
+  viewerInterested?: boolean
+  interestedUsers?: NamedUser[]
 }
 
 export type SlotSummary = {
   id: string
   ownerId: string
+  /** Display name supplied by the API; always first_name + last_name only. */
+  ownerName?: string
   date: string
   start: string
   end: string
@@ -48,6 +53,8 @@ export type CalendarSummary = {
   owner: Person
   slotCount: number
   shareUrl?: string
+  accessId?: string
+  archivedByVisitor?: boolean
 }
 
 export type MyCalendar = {

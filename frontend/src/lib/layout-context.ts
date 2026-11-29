@@ -1,4 +1,4 @@
 export type AppShellOutletContext = {
   openNewSlot: () => void
-  showToast: (text: string) => void
+  showToast: (text: string, undo?: () => void) => void
 }

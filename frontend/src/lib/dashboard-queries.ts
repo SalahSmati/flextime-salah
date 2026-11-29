@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  addInterest,
   cancelSlot,
   createActivity,
   createSlot,
   getInterestedUsers,
   getMyCalendar,
   getSlots,
+  getVisibleSlots,
+  removeInterest,
   setActivityStatus,
   updateAccess,
   updateActivity,
@@ -17,6 +20,7 @@ import type { ActivityAction, ActivityInput, SlotInput } from './types'
 export const dashboardKeys = {
   myCalendar: ['my-calendar'] as const,
   slots: ['slots'] as const,
+  visibleSlots: ['visible-slots'] as const,
   interested: (activityId: string) => ['interested', activityId] as const,
 }
 
@@ -24,8 +28,11 @@ export function useMyCalendar() {
   return useQuery({ queryKey: dashboardKeys.myCalendar, queryFn: getMyCalendar })
 }
 
-export function useSlots() {
-  return useQuery({ queryKey: dashboardKeys.slots, queryFn: getSlots })
+export function useSlots(scope: 'own' | 'visible' = 'own') {
+  return useQuery({
+    queryKey: scope === 'visible' ? dashboardKeys.visibleSlots : dashboardKeys.slots,
+    queryFn: scope === 'visible' ? getVisibleSlots : getSlots,
+  })
 }
 
 export function useInterestedUsers(activityId: string, enabled: boolean) {
@@ -53,6 +60,7 @@ export function useDashboardActions(notify: Notify) {
   const refresh = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: dashboardKeys.slots }),
+      queryClient.invalidateQueries({ queryKey: dashboardKeys.visibleSlots }),
       queryClient.invalidateQueries({ queryKey: dashboardKeys.myCalendar }),
     ])
   }, [queryClient])
@@ -116,6 +124,22 @@ export function useDashboardActions(notify: Notify) {
     },
     onError: failure,
   })
+  const interestAdded = useMutation({
+    mutationFn: addInterest,
+    onSuccess: async () => {
+      await refresh()
+      notifyRef.current('You’re in! Good things are better together.')
+    },
+    onError: failure,
+  })
+  const interestRemoved = useMutation({
+    mutationFn: removeInterest,
+    onSuccess: async () => {
+      await refresh()
+      notifyRef.current('Your interest has been removed.')
+    },
+    onError: failure,
+  })
   const access = useMutation({
     mutationFn: ({ id, blocked }: AccessInput) => updateAccess(id, blocked),
     onSuccess: async (_result, input) => {
@@ -144,6 +168,8 @@ export function useDashboardActions(notify: Notify) {
     editActivity: (id: string, input: Partial<ActivityInput>) =>
       run(activityEdited.mutateAsync({ id, input })),
     setActivityStatus: (input: StatusInput) => run(activityStatus.mutateAsync(input)),
+    toggleInterest: ({ id, joined }: { id: string; joined: boolean }) =>
+      run(joined ? interestRemoved.mutateAsync(id) : interestAdded.mutateAsync(id)),
     updateAccess: (input: AccessInput) => run(access.mutateAsync(input)),
   }
 }

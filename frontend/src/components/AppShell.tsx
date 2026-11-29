@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Outlet, useNavigate } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/use-auth'
 import { getAccessibleCalendars } from '../lib/api'
 import { useDashboardActions } from '../lib/dashboard-queries'
@@ -15,6 +15,7 @@ type ToastState = { text: string; undo?: () => void }
 export function AppShell() {
   const { user, signOut } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { items: calendars } = useApiList(getAccessibleCalendars)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
@@ -25,6 +26,9 @@ export function AppShell() {
   const showToast = useCallback((text: string, undo?: () => void) => {
     setToast({ text, undo })
   }, [])
+
+  // The My calendar page owns its own SlotModal (with its own defaults and selection behaviour).
+  const usesPageNewSlot = pathname === '/my-calendar' || pathname === '/mycalendar'
 
   const openNewSlot = useCallback(() => setNewSlotOpen(true), [])
   const actions = useDashboardActions(showToast)
@@ -67,15 +71,17 @@ export function AppShell() {
       </div>
 
       <BottomNav />
-      <Button
-        onClick={openNewSlot}
-        className="fab"
-        aria-label="New slot"
-      >
-        <Icon name="plus" size={22} />
-      </Button>
+      {!usesPageNewSlot && (
+        <Button
+          onClick={openNewSlot}
+          className="fab"
+          aria-label="New slot"
+        >
+          <Icon name="plus" size={22} />
+        </Button>
+      )}
 
-      {newSlotOpen && (
+      {!usesPageNewSlot && newSlotOpen && (
         <SlotDialog
           title="New slot"
           onClose={() => setNewSlotOpen(false)}

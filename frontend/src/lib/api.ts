@@ -122,6 +122,7 @@ const toHm = (iso: string): string => {
 
 const readActivity = (value: unknown, slotId: string): Activity => {
   const record = requireRecord(value, 'activity')
+  const interestedRaw = record.interested_users ?? record.interestedUsers
   return {
     id: readRequiredId(record.id, 'activity'),
     slotId: readId(record.slotId ?? record.slot) ?? slotId,
@@ -130,6 +131,15 @@ const readActivity = (value: unknown, slotId: string): Activity => {
     description: readOptionalText(record.description),
     status: readStatus(record.status),
     interestedCount: readCount(record.interestedCount ?? record.interested_count ?? 0, 'activity'),
+    viewerInterested:
+      typeof record.viewer_interested === 'boolean'
+        ? record.viewer_interested
+        : typeof record.viewerInterested === 'boolean'
+          ? record.viewerInterested
+          : false,
+    interestedUsers: Array.isArray(interestedRaw)
+      ? interestedRaw.map(readNamedUser)
+      : undefined,
   }
 }
 
@@ -145,6 +155,7 @@ const readSlot = (value: unknown): SlotSummary => {
   return {
     id,
     ownerId: readRequiredId(record.ownerId ?? record.owner_id ?? record.owner, 'slot'),
+    ownerName: readString(record.owner_name ?? record.ownerName) ?? undefined,
     date: readRequiredString(date, 'slot'),
     start: readRequiredString(start, 'slot'),
     end: readRequiredString(end, 'slot'),
@@ -292,6 +303,13 @@ export async function getAccessibleCalendars(): Promise<CalendarSummary[]> {
       owner: readPerson(creator),
       slotCount: readCount(record.slot_count ?? record.slotCount ?? 0, 'calendar'),
       shareUrl: readString(record.share_url ?? record.shareUrl) ?? (readString(record.share_token) ? `${window.location.origin}/calendar/${readString(record.share_token)}` : undefined),
+      accessId: readId(record.access_id ?? record.accessId ?? record.id),
+      archivedByVisitor:
+        typeof record.archived_by_visitor === 'boolean'
+          ? record.archived_by_visitor
+          : typeof record.archivedByVisitor === 'boolean'
+            ? record.archivedByVisitor
+            : false,
     }
   })
 }
@@ -314,6 +332,13 @@ export async function getMyCalendar(): Promise<MyCalendar> {
 
 export async function getSlots(): Promise<SlotSummary[]> {
   const raw = await request<unknown>('/slots/')
+  if (!Array.isArray(raw)) throw new ApiError('The API returned an invalid slot list.')
+  return raw.map(readSlot)
+}
+
+/** Own plus accessible calendars, already visibility-filtered by the API. */
+export async function getVisibleSlots(): Promise<SlotSummary[]> {
+  const raw = await request<unknown>('/calendars/consolidated/slots/')
   if (!Array.isArray(raw)) throw new ApiError('The API returned an invalid slot list.')
   return raw.map(readSlot)
 }
@@ -380,5 +405,24 @@ export function updateAccess(accessId: string, blocked: boolean): Promise<void> 
   return request<void>(`/calendar-access/${encodeURIComponent(accessId)}/block/`, {
     method: 'PATCH',
     body: JSON.stringify({ blocked }),
+  })
+}
+
+export function archiveAccessibleCalendar(accessId: string, archived: boolean): Promise<void> {
+  return request<void>(`/calendar-access/${encodeURIComponent(accessId)}/archive/`, {
+    method: 'PATCH',
+    body: JSON.stringify({ archived }),
+  })
+}
+
+export function addInterest(activityId: string): Promise<void> {
+  return request<void>(`/activities/${encodeURIComponent(activityId)}/interest/`, {
+    method: 'POST',
+  })
+}
+
+export function removeInterest(activityId: string): Promise<void> {
+  return request<void>(`/activities/${encodeURIComponent(activityId)}/interest/`, {
+    method: 'DELETE',
   })
 }
