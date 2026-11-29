@@ -1,42 +1,32 @@
-import { useCallback, useMemo, useState } from 'react'
-//import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-//import { getCurrentUser, requestSignOut } from '../lib/api'
+import { getCurrentUser, requestSignOut } from '../lib/api'
 import type { AuthUser } from '../lib/types'
 import { AuthContext } from './auth-context'
 import type { AuthStatus, AuthContextValue } from './auth-context'
 
 type State = { status: AuthStatus; user: AuthUser | null }
 
-const TEMP_BYPASS_USER: AuthUser = {
-  id: 'id-test',
-  name: 'salah smati',
-}
-//const initialState: State = { status: 'loading', user: null }
-const initialState: State = { status: 'authenticated', user: TEMP_BYPASS_USER }
-
+const initialState: State = { status: 'loading', user: null }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(initialState)
 
   const refresh = useCallback(async () => {
-  /*  setState((previous) => ({ ...previous, status: 'loading' }))
+    setState((previous) => ({ ...previous, status: 'loading' }))
     try {
       const user = await getCurrentUser()
       setState({ status: user ? 'authenticated' : 'unauthenticated', user })
     } catch {
       setState({ status: 'error', user: null })
-    } */
-
-      setState({ status: 'authenticated', user: TEMP_BYPASS_USER })
-
+    }
   }, [])
 
   const signOut = useCallback(async () => {
-   /* await requestSignOut()
-    setState({ status: 'unauthenticated', user: null }) */
+    await requestSignOut()
+    setState({ status: 'unauthenticated', user: null })
   }, [])
-/*
+
   useEffect(() => {
     let active = true
     getCurrentUser()
@@ -50,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false
     }
   }, [])
-*/
+
   const value = useMemo<AuthContextValue>(
     () => ({ ...state, refresh, signOut }),
     [state, refresh, signOut],
