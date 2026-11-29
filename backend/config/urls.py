@@ -3,7 +3,6 @@ URL configuration for FlexTime backend.
 """
 
 from django.conf import settings
-from django.contrib import admin
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
@@ -11,6 +10,7 @@ from common.views import ApiNotFoundView
 
 api_v1_patterns = [
     path("", include("common.urls")),
+    path("", include("activities.urls")),
     path("", include("core.urls")),
 ]
 
@@ -29,7 +29,6 @@ api_v1_patterns += [
 ]
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
     path("api/v1/", include((api_v1_patterns, "api-v1"))),
 ]
 
