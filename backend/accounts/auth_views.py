@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.contrib.auth import login, logout
+from django.core.mail import send_mail
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.authentication import CsrfExemptSessionAuthentication
+from accounts.models import User
+from accounts.services import create_user
+from accounts.tokens import consume_sign_in_token, make_sign_in_token
+
+
+def _frontend_base_url(request) -> str:
+    configured = getattr(settings, "FRONTEND_BASE_URL", "").rstrip("/")
+    if configured:
+        return configured
+
+    origin = request.headers.get("Origin")
+    if origin:
+        return origin.rstrip("/")
+
+    referer = request.headers.get("Referer")
+    if referer:
+        parts = urlsplit(referer)
+        if parts.scheme and parts.netloc:
+            return f"{parts.scheme}://{parts.netloc}".rstrip("/")
+
+    return f"{request.scheme}://{request.get_host()}".rstrip("/")
+
+
+def _send_sign_in_email(*, request, user: User, token: str) -> None:
+    verify_url = f"{_frontend_base_url(request)}/auth/verify?token={token}"
+    subject = "Your FlexTime sign-in link"
+    message = (
+        f"Hi {user.first_name},\n\n"
+        f"Use this link to sign in to FlexTime:\n{verify_url}\n\n"
+        "This link expires in 30 minutes."
+    )
+    send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+
+
+class AuthMeView(APIView):
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        if not request.user.is_authenticated:
+            return Response({"detail": "Authentication credentials were not provided."}, status=401)
+        return Response(
+            {
+                "id": str(request.user.id),
+                "name": f"{request.user.first_name} {request.user.last_name}".strip(),
+            }
+        )
+
+
+class AuthSignUpView(APIView):
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        data = request.data or {}
+        email = (data.get("email") or "").strip().lower()
+        first_name = (data.get("first_name") or "").strip()
+        last_name = (data.get("last_name") or "").strip()
+        if not email or not first_name or not last_name:
+            return Response({"code": "validation_error", "detail": "Invalid input."}, status=400)
+
+        user = User.objects.filter(email=email).first()
+        if user is None:
+            user = create_user(email=email, first_name=first_name, last_name=last_name)
+
+        token = make_sign_in_token(user=user)
+        _send_sign_in_email(request=request, user=user, token=token)
+        return Response({"ok": True})
+
+
+class AuthSignInView(APIView):
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        data = request.data or {}
+        email = (data.get("email") or "").strip().lower()
+        if not email:
+            return Response({"code": "validation_error", "detail": "Invalid input."}, status=400)
+        try:
+            user = User.objects.get(email=email, is_active=True)
+        except User.DoesNotExist:
+            return Response({"code": "not_found", "detail": "Not found."}, status=404)
+        token = make_sign_in_token(user=user)
+        _send_sign_in_email(request=request, user=user, token=token)
+        return Response({"ok": True})
+
+
+class AuthVerifyView(APIView):
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token = (request.data or {}).get("token")
+        if not token:
+            return Response({"code": "validation_error", "detail": "Token required."}, status=400)
+        try:
+            user = consume_sign_in_token(token)
+        except Exception:
+            return Response({"code": "unauthorized", "detail": "Invalid or expired token."}, status=401)
+        login(request, user)
+        return Response({"ok": True})
+
+
+class AuthSignOutView(APIView):
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        logout(request)
+        return Response(status=204)

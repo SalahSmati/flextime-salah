@@ -6,6 +6,8 @@ from activities.models import ActivityCategory, ActivitySuggestion
 
 
 class ActivitySerializer(serializers.ModelSerializer):
+    interested_count = serializers.IntegerField(read_only=True, default=0)
+
     class Meta:
         model = ActivitySuggestion
         fields = [
@@ -17,6 +19,7 @@ class ActivitySerializer(serializers.ModelSerializer):
             "status",
             "created_at",
             "updated_at",
+            "interested_count",
         ]
         read_only_fields = fields
 

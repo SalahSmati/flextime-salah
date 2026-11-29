@@ -14,6 +14,7 @@ import type {
   Visitor,
 } from './types'
 
+const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
 
 export class ApiError extends Error {
   readonly status: number | undefined
@@ -65,9 +66,13 @@ const readCount = (value: unknown, label: string): number => {
 
 const readPerson = (value: unknown): Person => {
   const record = requireRecord(value, 'person')
+  // v1 owner/creator/visitor shape: {id, first_name, last_name}
+  const first = readString(record.first_name) ?? readString(record.firstName)
+  const last = readString(record.last_name) ?? readString(record.lastName)
+  const name = readString(record.name) ?? [first, last].filter(Boolean).join(' ')
   return {
     id: readRequiredId(record.id, 'person'),
-    name: readRequiredString(record.name, 'person'),
+    name: readRequiredString(name, 'person'),
   }
 }
 
@@ -75,37 +80,76 @@ const readNamedUser = (value: unknown): NamedUser => {
   const record = requireRecord(value, 'person')
   return {
     id: readRequiredId(record.id, 'person'),
-    firstName: readRequiredString(record.first_name, 'person'),
-    lastName: readOptionalText(record.last_name),
+    firstName: readRequiredString(record.first_name ?? record.firstName, 'person'),
+    lastName: readOptionalText(record.last_name ?? record.lastName),
   }
 }
 
 const readVisitor = (value: unknown): Visitor => {
   const record = requireRecord(value, 'visitor')
-  const user = readNamedUser(record.user)
+  const user = readNamedUser(record.visitor ?? record.user ?? record)
   return {
     ...user,
-    accessId: readRequiredId(record.id, 'visitor'),
-    blocked: typeof record.blocked === 'boolean' ? record.blocked : false,
+    accessId: readRequiredId(record.id ?? record.accessId, 'visitor'),
+    blocked: typeof record.blocked === 'boolean' ? record.blocked : Boolean(record.blocked_by_creator),
   }
 }
 
+const statusMap: Record<string, Status> = {
+  open: 'Open',
+  confirmed: 'Confirmed',
+  closed: 'Closed',
+  cancelled: 'Cancelled',
+  Open: 'Open',
+  Confirmed: 'Confirmed',
+  Closed: 'Closed',
+  Cancelled: 'Cancelled',
+}
+
 const readStatus = (value: unknown): Status => {
-  const status = statuses.find((candidate) => candidate === value)
+  const status = typeof value === 'string' ? statusMap[value] : undefined
   if (!status) throw new ApiError('The API returned an unknown status.')
   return status
+}
+
+const toIsoDate = (iso: string): string => iso.slice(0, 10)
+const toHm = (iso: string): string => {
+  const d = new Date(iso)
+  const hh = String(d.getUTCHours()).padStart(2, '0')
+  const mm = String(d.getUTCMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
 }
 
 const readActivity = (value: unknown, slotId: string): Activity => {
   const record = requireRecord(value, 'activity')
   return {
     id: readRequiredId(record.id, 'activity'),
-    slotId,
+    slotId: readId(record.slotId ?? record.slot) ?? slotId,
     category: readRequiredString(record.category, 'activity'),
     title: readRequiredString(record.title, 'activity'),
     description: readOptionalText(record.description),
     status: readStatus(record.status),
-    interestedCount: readCount(record.interested_count, 'activity'),
+    interestedCount: readCount(record.interestedCount ?? record.interested_count ?? 0, 'activity'),
+  }
+}
+
+const readSlot = (value: unknown): SlotSummary => {
+  const record = requireRecord(value, 'slot')
+  const id = readRequiredId(record.id, 'slot')
+  const startIso = readString(record.start_datetime) ?? readString(record.startDatetime)
+  const endIso = readString(record.end_datetime) ?? readString(record.endDatetime)
+  const date = readString(record.date) ?? (startIso ? toIsoDate(startIso) : undefined)
+  const start = readString(record.start) ?? (startIso ? toHm(startIso) : undefined)
+  const end = readString(record.end) ?? (endIso ? toHm(endIso) : undefined)
+  const activitiesRaw = Array.isArray(record.activities) ? record.activities : []
+  return {
+    id,
+    ownerId: readRequiredId(record.ownerId ?? record.owner_id ?? record.owner, 'slot'),
+    date: readRequiredString(date, 'slot'),
+    start: readRequiredString(start, 'slot'),
+    end: readRequiredString(end, 'slot'),
+    status: readStatus(record.status),
+    activities: activitiesRaw.map((activity) => readActivity(activity, id)),
   }
 }
 
@@ -113,7 +157,7 @@ const jsonHeaders = { 'Content-Type': 'application/json' }
 
 async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
   try {
-    return await fetch(path, {
+    return await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'include',
       headers: init.body ? { ...jsonHeaders, ...init.headers } : init.headers,
@@ -139,7 +183,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await requestRaw(path, init)
 
   if (!response.ok) {
-    throw new ApiError('That request could not be completed.', response.status)
+    const body = await readJson<Record<string, unknown>>(response, 'That request could not be completed.').catch(() => null)
+    const detail = body && typeof body.detail === 'string' ? body.detail : 'That request could not be completed.'
+    throw new ApiError(detail, response.status)
   }
   if (response.status === 204) return undefined as T
 
@@ -153,7 +199,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function getCurrentUser(): Promise<AuthUser | null> {
-  const response = await requestRaw('/api/auth/me')
+  const response = await requestRaw('/auth/me')
 
   if (response.status === 401 || response.status === 403) return null
   if (!response.ok) {
@@ -168,7 +214,7 @@ export function requestSignUp(input: {
   lastName: string
   email: string
 }): Promise<void> {
-  return request<void>('/api/auth/sign-up', {
+  return request<void>('/auth/sign-up', {
     method: 'POST',
     body: JSON.stringify({
       first_name: input.firstName,
@@ -179,25 +225,25 @@ export function requestSignUp(input: {
 }
 
 export function requestSignIn(email: string): Promise<void> {
-  return request<void>('/api/auth/sign-in', {
+  return request<void>('/auth/sign-in', {
     method: 'POST',
     body: JSON.stringify({ email }),
   })
 }
 
 export function verifySignInToken(token: string): Promise<void> {
-  return request<void>('/api/auth/verify', {
+  return request<void>('/auth/verify', {
     method: 'POST',
     body: JSON.stringify({ token }),
   })
 }
 
 export function requestSignOut(): Promise<void> {
-  return request<void>('/api/auth/sign-out', { method: 'POST' })
+  return request<void>('/auth/sign-out', { method: 'POST' })
 }
 
 export async function getSharedCalendar(token: string): Promise<SharedCalendar | null> {
-  const response = await requestRaw(`/api/calendars/shared/${encodeURIComponent(token)}`)
+  const response = await requestRaw(`/calendars/shared/${encodeURIComponent(token)}`)
 
   if (response.status === 404) return null
   if (!response.ok) {
@@ -209,101 +255,94 @@ export async function getSharedCalendar(token: string): Promise<SharedCalendar |
 }
 
 export async function getAccessibleCalendars(): Promise<CalendarSummary[]> {
-  const raw = await request<unknown>('/api/calendars')
+  const raw = await request<unknown>('/calendars/accessible/')
   if (!Array.isArray(raw)) throw new ApiError('The API returned an invalid calendar list.')
 
   return raw.map((entry): CalendarSummary => {
     const record = requireRecord(entry, 'calendar')
+    const creator = record.creator ?? record.owner
     return {
-      id: readRequiredId(record.id, 'calendar'),
-      owner: readPerson(record.owner),
-      slotCount: readCount(record.slot_count, 'calendar'),
-      shareUrl: readString(record.share_url),
+      id: readRequiredId(record.calendar_id ?? record.id, 'calendar'),
+      owner: readPerson(creator),
+      slotCount: readCount(record.slot_count ?? record.slotCount ?? 0, 'calendar'),
+      shareUrl: readString(record.share_url ?? record.shareUrl) ?? (readString(record.share_token) ? `${window.location.origin}/calendar/${readString(record.share_token)}` : undefined),
     }
   })
 }
 
 export async function getMyCalendar(): Promise<MyCalendar> {
-  const raw = await request<unknown>('/api/me/calendar/')
-  const record = requireRecord(raw, 'calendar')
-  if (!Array.isArray(record.visitors)) {
+  const [calRaw, accessesRaw] = await Promise.all([
+    request<unknown>('/calendars/me/'),
+    request<unknown>('/calendars/me/accesses/'),
+  ])
+  const cal = requireRecord(calRaw, 'calendar')
+  if (!Array.isArray(accessesRaw)) {
     throw new ApiError('The API returned an invalid visitor list.')
   }
 
   return {
-    shareUrl: readString(record.share_url),
-    visitors: record.visitors.map(readVisitor),
+    shareUrl: readString(cal.share_url ?? cal.shareUrl) ?? (readString(cal.share_token) ? `${window.location.origin}/calendar/${readString(cal.share_token)}` : undefined),
+    visitors: accessesRaw.map(readVisitor),
   }
 }
 
 export async function getSlots(): Promise<SlotSummary[]> {
-  const raw = await request<unknown>('/api/slots/')
+  const raw = await request<unknown>('/slots/')
   if (!Array.isArray(raw)) throw new ApiError('The API returned an invalid slot list.')
-
-  return raw.map((entry): SlotSummary => {
-    const record = requireRecord(entry, 'slot')
-    const id = readRequiredId(record.id, 'slot')
-    if (!Array.isArray(record.activities)) {
-      throw new ApiError('The API returned an invalid slot.')
-    }
-
-    return {
-      id,
-      ownerId: readRequiredId(record.owner_id, 'slot'),
-      date: readRequiredString(record.date, 'slot'),
-      start: readRequiredString(record.start, 'slot'),
-      end: readRequiredString(record.end, 'slot'),
-      status: readStatus(record.status),
-      activities: record.activities.map((activity) => readActivity(activity, id)),
-    }
-  })
+  return raw.map(readSlot)
 }
 
 export function createSlot(input: SlotInput): Promise<void> {
-  return request<void>('/api/slots/', { method: 'POST', body: JSON.stringify(input) })
+  const body = {
+    start_datetime: `${input.date}T${input.start}:00Z`,
+    end_datetime: `${input.date}T${input.end}:00Z`,
+  }
+  return request<void>('/slots/', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 export function updateSlot(id: string, input: SlotInput): Promise<void> {
-  return request<void>(`/api/slots/${encodeURIComponent(id)}/`, {
-    method: 'PATCH',
-    body: JSON.stringify(input),
-  })
-}
-
-export function cancelSlot(id: string): Promise<void> {
-  return request<void>(`/api/slots/${encodeURIComponent(id)}/cancel/`, { method: 'DELETE' })
-}
-
-export function createActivity(input: ActivityInput): Promise<void> {
-  return request<void>('/api/activities/', {
-    method: 'POST',
-    body: JSON.stringify({
-      slot_id: input.slotId,
-      category: input.category,
-      title: input.title,
-      description: input.description,
-    }),
-  })
-}
-
-export function updateActivity(id: string, input: Partial<ActivityInput>): Promise<void> {
-  const { slotId, ...rest } = input
-  const body = slotId === undefined ? rest : { ...rest, slot_id: slotId }
-  return request<void>(`/api/activities/${encodeURIComponent(id)}/`, {
+  const body = {
+    start_datetime: `${input.date}T${input.start}:00Z`,
+    end_datetime: `${input.date}T${input.end}:00Z`,
+  }
+  return request<void>(`/slots/${encodeURIComponent(id)}/`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   })
 }
 
+export function cancelSlot(id: string): Promise<void> {
+  return request<void>(`/slots/${encodeURIComponent(id)}/cancel/`, { method: 'POST' })
+}
+
+export function createActivity(input: ActivityInput): Promise<void> {
+  const { slotId, ...rest } = input
+  return request<void>(`/slots/${encodeURIComponent(slotId)}/activities/`, {
+    method: 'POST',
+    body: JSON.stringify(rest),
+  })
+}
+
+export function updateActivity(id: string, input: Partial<ActivityInput>): Promise<void> {
+  const { slotId: _slotId, ...rest } = input
+  return request<void>(`/activities/${encodeURIComponent(id)}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(rest),
+  })
+}
+
 export function setActivityStatus(id: string, action: ActivityAction): Promise<void> {
-  return request<void>(`/api/activities/${encodeURIComponent(id)}/${action}/`, {
+  return request<void>(`/activities/${encodeURIComponent(id)}/${action}/`, {
     method: 'POST',
   })
 }
 
 export async function getInterestedUsers(activityId: string): Promise<NamedUser[]> {
   const raw = await request<unknown>(
-    `/api/activities/${encodeURIComponent(activityId)}/interested/`,
+    `/activities/${encodeURIComponent(activityId)}/interests/`,
   )
   if (!Array.isArray(raw)) {
     throw new ApiError('The API returned an invalid interested-user list.')
@@ -312,7 +351,7 @@ export async function getInterestedUsers(activityId: string): Promise<NamedUser[
 }
 
 export function updateAccess(accessId: string, blocked: boolean): Promise<void> {
-  return request<void>(`/api/access/${encodeURIComponent(accessId)}/`, {
+  return request<void>(`/calendar-access/${encodeURIComponent(accessId)}/block/`, {
     method: 'PATCH',
     body: JSON.stringify({ blocked }),
   })

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { Button, inputClass, Logo } from '../components/ui'
-import { requestSignIn, requestSignUp } from '../lib/api'
+import { ApiError, requestSignIn, requestSignUp } from '../lib/api'
 
 type Mode = 'signin' | 'signup'
 
@@ -27,8 +27,14 @@ export function SignInPage() {
         await requestSignIn(email)
       }
       setSent(true)
-    } catch {
-      setError('We couldn’t send a sign-in link. Please try again.')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setError('No account found for that email. Create an account first.')
+      } else if (err instanceof ApiError && err.message) {
+        setError(err.message)
+      } else {
+        setError("We couldn't send a sign-in link. Please try again.")
+      }
     } finally {
       setBusy(false)
     }

@@ -8,10 +8,18 @@ from availability.services import visible_activities_for_viewer
 
 
 class ActivityNestedSerializer(serializers.ModelSerializer):
+    interested_count = serializers.SerializerMethodField()
+
     class Meta:
         model = ActivitySuggestion
-        fields = ["id", "category", "title", "description", "status", "created_at", "updated_at"]
+        fields = ["id", "category", "title", "description", "status", "created_at", "updated_at", "interested_count"]
         read_only_fields = fields
+
+    def get_interested_count(self, obj):
+        annotated = getattr(obj, "interested_count", None)
+        if annotated is not None:
+            return annotated
+        return obj.interests.count()
 
 
 class SlotSerializer(serializers.ModelSerializer):

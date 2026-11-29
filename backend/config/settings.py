@@ -181,9 +181,6 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
-# TEMP: delete in stage 9
-ENABLE_DEV_AUTH = env_bool("ENABLE_DEV_AUTH", False)
-
 # REST API
 # https://www.django-rest-framework.org/api-guide/settings/
 
@@ -192,8 +189,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
-        *( ["accounts.dev_auth.DevHeaderAuthentication"] if ENABLE_DEV_AUTH and DEBUG else [] ),
+        "accounts.authentication.CsrfExemptSessionAuthentication",
     ],
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
@@ -289,6 +285,21 @@ CACHES = {
         "LOCATION": "flextime-default",
     }
 }
+
+
+# Email - console by default; set SMTP env vars to enable real delivery.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_PORT = env_int("EMAIL_PORT", 587)
+    EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+    EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+    EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+    EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "noreply@flextime.local")
+FRONTEND_BASE_URL = os.environ.get("FRONTEND_BASE_URL", "")
 
 
 # Logging - structured, no PII.

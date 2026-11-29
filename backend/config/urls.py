@@ -10,6 +10,7 @@ from common.views import ApiNotFoundView
 
 api_v1_patterns = [
     path("", include("common.urls")),
+    path("", include("accounts.auth_urls")),
     path("", include("activities.urls")),
     path("", include("availability.urls")),
     path("", include("calendars.urls")),
