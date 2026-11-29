@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+from rest_framework import serializers
+
+from activities.models import ActivityCategory, ActivitySuggestion
+
+
+class ActivitySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ActivitySuggestion
+        fields = [
+            "id",
+            "slot",
+            "category",
+            "title",
+            "description",
+            "status",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class ActivityCreateSerializer(serializers.Serializer):
+    category = serializers.ChoiceField(choices=ActivityCategory.values)
+    title = serializers.CharField(max_length=200)
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate(self, attrs):
+        for field in ("status", "slot", "id", "created_at", "updated_at", "owner"):
+            if field in self.initial_data:
+                raise serializers.ValidationError({field: f"{field} cannot be set by client."})
+        attrs["title"] = attrs["title"].strip()
+        if not attrs["title"]:
+            raise serializers.ValidationError({"title": "This field may not be blank."})
+        return attrs
+
+
+class ActivityUpdateSerializer(serializers.Serializer):
+    category = serializers.ChoiceField(choices=ActivityCategory.values, required=False)
+    title = serializers.CharField(max_length=200, required=False)
+    description = serializers.CharField(required=False, allow_blank=True)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError({"detail": "At least one field must be provided."})
+        for field in ("status", "slot", "id", "created_at", "updated_at", "owner"):
+            if field in self.initial_data:
+                raise serializers.ValidationError({field: f"{field} cannot be set by client."})
+        if "title" in attrs:
+            attrs["title"] = attrs["title"].strip()
+            if not attrs["title"]:
+                raise serializers.ValidationError({"title": "This field may not be blank."})
+        return attrs
