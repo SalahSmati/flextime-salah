@@ -181,6 +181,9 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
+# TEMP: delete in stage 9
+ENABLE_DEV_AUTH = env_bool("ENABLE_DEV_AUTH", False)
+
 # REST API
 # https://www.django-rest-framework.org/api-guide/settings/
 
@@ -190,6 +193,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
+        *( ["accounts.dev_auth.DevHeaderAuthentication"] if ENABLE_DEV_AUTH and DEBUG else [] ),
     ],
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
