@@ -15,6 +15,7 @@ from availability.services import (
     create_slot,
     get_visible_slot_for_viewer,
     my_slots_queryset,
+    prefetch_activities_with_counts,
     update_slot_times,
 )
 from common.caching import CacheHeadersMixin
@@ -41,7 +42,7 @@ class SlotListCreateView(CacheHeadersMixin, APIView):
                 end_datetime=serializer.validated_data["end_datetime"],
             ),
         )
-        slot = AvailabilitySlot.objects.prefetch_related("activities").get(pk=slot.pk)
+        slot = AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts()).get(pk=slot.pk)
         return Response(SlotSerializer(slot, context={"viewer": request.user}).data, status=status.HTTP_201_CREATED)
 
 
@@ -53,7 +54,7 @@ class SlotDetailView(CacheHeadersMixin, APIView):
 
     def get_owner_object(self, request, pk):  # noqa: ANN001, ANN201
         return get_object_or_404(
-            AvailabilitySlot.objects.prefetch_related("activities"),
+            AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts()),
             pk=pk,
             owner=request.user,
         )
@@ -73,7 +74,7 @@ class SlotDetailView(CacheHeadersMixin, APIView):
                 end_datetime=serializer.validated_data.get("end_datetime"),
             ),
         )
-        slot = AvailabilitySlot.objects.prefetch_related("activities").get(pk=slot.pk)
+        slot = AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts()).get(pk=slot.pk)
         return Response(SlotSerializer(slot, context={"viewer": request.user}).data)
 
 
@@ -82,7 +83,7 @@ class SlotCancelView(CacheHeadersMixin, APIView):
     cache_policy = "no_store"
 
     def post(self, request, pk):  # noqa: ANN001, ANN201
-        slot = get_object_or_404(AvailabilitySlot.objects.prefetch_related("activities"), pk=pk, owner=request.user)
+        slot = get_object_or_404(AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts()), pk=pk, owner=request.user)
         slot = cancel_slot(slot=slot)
-        slot = AvailabilitySlot.objects.prefetch_related("activities", "activities__interests").get(pk=slot.pk)
+        slot = AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts()).get(pk=slot.pk)
         return Response(SlotSerializer(slot, context={"viewer": request.user}).data)

@@ -1,7 +1,11 @@
+from datetime import timedelta
+
 import pytest
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.services import create_user
+from availability.models import AvailabilitySlot
 from calendars.models import CalendarAccess
 
 
@@ -98,6 +102,26 @@ def test_accessible_calendars_excludes_archived_and_hides_blocked(api_client):
     assert "blocked_by_creator" not in body[0]
     assert "blocked_at" not in body[0]
     assert "email" not in body[0]["creator"]
+
+
+@pytest.mark.django_db
+def test_accessible_calendars_count_upcoming_slots(api_client):
+    owner = create_user(email="o5c@example.com", first_name="Count", last_name="Owner")
+    visitor = create_user(email="v5c@example.com", first_name="Count", last_name="Visitor")
+    CalendarAccess.objects.create(creator=owner, visitor=visitor)
+    upcoming = timezone.now() + timedelta(days=1)
+    past = timezone.now() - timedelta(days=1)
+    for start in (upcoming, past):
+        AvailabilitySlot.objects.create(
+            owner=owner,
+            start_datetime=start,
+            end_datetime=start + timedelta(hours=1),
+        )
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get("/api/v1/calendars/accessible/")
+    assert resp.status_code == 200
+    assert resp.json()[0]["slot_count"] == 1
 
 
 @pytest.mark.django_db

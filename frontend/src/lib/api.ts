@@ -15,6 +15,8 @@ import type {
 } from './types'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api/v1'
+const CSRF_COOKIE_NAME = 'csrftoken'
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 export class ApiError extends Error {
   readonly status: number | undefined
@@ -25,8 +27,6 @@ export class ApiError extends Error {
     this.status = status
   }
 }
-
-const statuses: Status[] = ['Open', 'Confirmed', 'Closed', 'Cancelled']
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -153,14 +153,39 @@ const readSlot = (value: unknown): SlotSummary => {
   }
 }
 
-const jsonHeaders = { 'Content-Type': 'application/json' }
+const readCsrfToken = (): string | undefined => {
+  if (typeof document === 'undefined') return undefined
+  const prefix = `${CSRF_COOKIE_NAME}=`
+  const entry = document.cookie.split('; ').find((part) => part.startsWith(prefix))
+  if (!entry) return undefined
+  return decodeURIComponent(entry.slice(prefix.length))
+}
+
+let csrfCookieRequest: Promise<void> | null = null
+
+const ensureCsrfCookie = async (): Promise<void> => {
+  if (typeof document === 'undefined' || readCsrfToken()) return
+  if (!csrfCookieRequest) {
+    csrfCookieRequest = fetch(`${API_BASE}/auth/csrf/`, { credentials: 'include' })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(() => {
+        csrfCookieRequest = null
+      })
+  }
+  await csrfCookieRequest
+}
 
 async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers)
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const csrfToken = readCsrfToken()
+  if (init.body && csrfToken && !headers.has('X-CSRFToken')) headers.set('X-CSRFToken', csrfToken)
   try {
     return await fetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'include',
-      headers: init.body ? { ...jsonHeaders, ...init.headers } : init.headers,
+      headers,
     })
   } catch {
     throw new ApiError('The API is unavailable right now.')
@@ -180,6 +205,7 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (init.method && UNSAFE_METHODS.has(init.method.toUpperCase())) await ensureCsrfCookie()
   const response = await requestRaw(path, init)
 
   if (!response.ok) {
@@ -243,7 +269,7 @@ export function requestSignOut(): Promise<void> {
 }
 
 export async function getSharedCalendar(token: string): Promise<SharedCalendar | null> {
-  const response = await requestRaw(`/calendars/shared/${encodeURIComponent(token)}`)
+  const response = await requestRaw(`/calendars/shared/${encodeURIComponent(token)}/`)
 
   if (response.status === 404) return null
   if (!response.ok) {

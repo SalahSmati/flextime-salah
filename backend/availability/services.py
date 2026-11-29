@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from django.db import transaction
+from django.db.models import Count, Prefetch
 from django.utils import timezone
 from rest_framework import exceptions
 
@@ -76,10 +77,18 @@ def _cutoff():
     return timezone.now() - timezone.timedelta(days=7)
 
 
+def prefetch_activities_with_counts():
+    """Prefetch activities with their interest counts to avoid per-activity COUNTs."""
+    return Prefetch(
+        "activities",
+        queryset=ActivitySuggestion.objects.annotate(interested_count=Count("interests")),
+    )
+
+
 def my_slots_queryset(*, owner):
     return (
         AvailabilitySlot.objects.filter(owner=owner, start_datetime__gte=_cutoff())
-        .prefetch_related("activities")
+        .prefetch_related(prefetch_activities_with_counts())
         .order_by("start_datetime", "id")
     )
 
@@ -133,7 +142,7 @@ def visible_calendar_slots_queryset(*, owner, viewer):
 
     qs = (
         AvailabilitySlot.objects.filter(owner=owner, start_datetime__gte=_cutoff())
-        .prefetch_related("activities", "activities__interests")
+        .prefetch_related(prefetch_activities_with_counts())
         .order_by("start_datetime", "id")
     )
     # Block filter in DB where possible: if blocked, only slots created <= blocked_at.
@@ -144,7 +153,7 @@ def visible_calendar_slots_queryset(*, owner, viewer):
 
 def get_visible_slot_for_viewer(*, pk: int, viewer) -> AvailabilitySlot:
     slot = (
-        AvailabilitySlot.objects.prefetch_related("activities", "activities__interests")
+        AvailabilitySlot.objects.prefetch_related(prefetch_activities_with_counts())
         .filter(pk=pk)
         .first()
     )

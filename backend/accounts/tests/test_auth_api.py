@@ -2,7 +2,8 @@ import pytest
 from django.core import mail
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import SignInToken, User
+from accounts.services import create_user
 
 
 @pytest.fixture
@@ -58,3 +59,57 @@ def test_verify_and_me_and_signout(api_client, settings):
 def test_verify_invalid_token(api_client):
     resp = api_client.post("/api/v1/auth/verify", {"token": "bad"}, format="json")
     assert resp.status_code == 401
+
+
+@pytest.mark.django_db
+def test_signin_link_ignores_client_origin(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    settings.FRONTEND_BASE_URL = ""
+    settings.FRONTEND_URL = "https://app.example.com"
+    user = create_user(email="origin@example.com", first_name="Origin", last_name="User")
+
+    resp = api_client.post(
+        "/api/v1/auth/sign-in",
+        {"email": user.email},
+        format="json",
+        HTTP_ORIGIN="https://attacker.example",
+    )
+    assert resp.status_code == 200
+    assert "https://app.example.com/auth/verify?token=" in mail.outbox[0].body
+    assert "attacker.example" not in mail.outbox[0].body
+
+
+@pytest.mark.django_db
+def test_inactive_user_token_is_not_consumed(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    user = create_user(email="inactive@example.com", first_name="Inactive", last_name="User")
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+
+    api_client.post(
+        "/api/v1/auth/sign-up",
+        {"email": user.email, "first_name": "Other", "last_name": "Name"},
+        format="json",
+    )
+    token = mail.outbox[0].body.split("token=")[1].split()[0].strip()
+    assert api_client.post("/api/v1/auth/verify", {"token": token}, format="json").status_code == 401
+    assert SignInToken.objects.get(token=token).used_at is None
+
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    assert api_client.post("/api/v1/auth/verify", {"token": token}, format="json").status_code == 200
+
+
+@pytest.mark.django_db
+def test_session_mutations_work_without_csrf_token():
+    user = create_user(email="csrf@example.com", first_name="Csrf", last_name="User")
+    client = APIClient(enforce_csrf_checks=True)
+    client.force_login(user)
+
+    body = {
+        "start_datetime": "2030-01-01T10:00:00Z",
+        "end_datetime": "2030-01-01T11:00:00Z",
+    }
+    # CsrfExemptSessionAuthentication is used for SPA session API calls.
+    resp = client.post("/api/v1/slots/", body, format="json")
+    assert resp.status_code == 201

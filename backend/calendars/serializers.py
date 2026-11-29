@@ -34,6 +34,7 @@ class AccessibleCalendarSerializer(serializers.ModelSerializer):
 
     creator = CalendarOwnerSerializer(read_only=True)
     calendar_id = serializers.IntegerField(source="creator.calendar.id", read_only=True)
+    slot_count = serializers.IntegerField(read_only=True, default=0)
     share_token = serializers.CharField(source="creator.calendar.share_token", read_only=True)
     share_slug = serializers.CharField(source="creator.calendar.share_slug", read_only=True)
 
@@ -43,6 +44,7 @@ class AccessibleCalendarSerializer(serializers.ModelSerializer):
             "id",
             "creator",
             "calendar_id",
+            "slot_count",
             "share_token",
             "share_slug",
             "archived_by_visitor",

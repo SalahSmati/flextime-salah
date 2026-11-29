@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from urllib.parse import urlsplit
-
 from django.conf import settings
 from django.contrib.auth import login, logout
 from django.core.mail import send_mail
+from django.middleware.csrf import get_token
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -16,20 +15,11 @@ from accounts.tokens import consume_sign_in_token, make_sign_in_token
 
 
 def _frontend_base_url(request) -> str:
-    configured = getattr(settings, "FRONTEND_BASE_URL", "").rstrip("/")
+    configured = (
+        getattr(settings, "FRONTEND_BASE_URL", "") or getattr(settings, "FRONTEND_URL", "")
+    ).rstrip("/")
     if configured:
         return configured
-
-    origin = request.headers.get("Origin")
-    if origin:
-        return origin.rstrip("/")
-
-    referer = request.headers.get("Referer")
-    if referer:
-        parts = urlsplit(referer)
-        if parts.scheme and parts.netloc:
-            return f"{parts.scheme}://{parts.netloc}".rstrip("/")
-
     return f"{request.scheme}://{request.get_host()}".rstrip("/")
 
 
@@ -108,9 +98,20 @@ class AuthVerifyView(APIView):
             return Response({"code": "validation_error", "detail": "Token required."}, status=400)
         try:
             user = consume_sign_in_token(token)
-        except Exception:
+        except ValueError:
             return Response({"code": "unauthorized", "detail": "Invalid or expired token."}, status=401)
         login(request, user)
+        return Response({"ok": True})
+
+
+class AuthCsrfTokenView(APIView):
+    """Set the CSRF cookie for the SPA; the token is readable in document.cookie."""
+
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        get_token(request)
         return Response({"ok": True})
 
 

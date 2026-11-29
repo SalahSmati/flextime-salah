@@ -34,10 +34,10 @@ def consume_sign_in_token(token: str) -> User:
         if not record.is_valid():
             raise ValueError("invalid token")
 
+        user = record.user
+        if not user.is_active:
+            raise ValueError("invalid token")
+
         record.used_at = timezone.now()
         record.save(update_fields=["used_at"])
-
-    user = record.user
-    if not user.is_active:
-        raise ValueError("invalid token")
     return user

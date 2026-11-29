@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.services import create_user
-from activities.models import ActivityCategory, ActivitySuggestion
+from activities.models import ActivityCategory, ActivitySuggestion, Interest
 from availability.models import AvailabilitySlot
 
 
@@ -100,6 +100,21 @@ def test_create_activity_validation(api_client):
         format="json",
     )
     assert mass.status_code == 400
+
+
+@pytest.mark.django_db
+def test_activity_interested_count_reflects_interests(api_client):
+    owner = create_user(email="ac@example.com", first_name="Count", last_name="Owner")
+    interested = create_user(email="ic@example.com", first_name="Count", last_name="Visitor")
+    activity = ActivitySuggestion.objects.create(
+        slot=make_slot(owner), category=ActivityCategory.TENNIS, title="T"
+    )
+    Interest.objects.create(user=interested, activity=activity)
+    api_client.force_authenticate(user=owner)
+
+    resp = api_client.get(f"/api/v1/activities/{activity.id}/")
+    assert resp.status_code == 200
+    assert resp.json()["interested_count"] == 1
 
 
 @pytest.mark.django_db

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from django.db.models import Q
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from availability.serializers import SlotSerializer
-from availability.services import visible_calendar_slots_queryset
+from availability.services import prefetch_activities_with_counts, visible_calendar_slots_queryset
 from calendars.models import Calendar, CalendarAccess
 from calendars.serializers import (
     AccessibleCalendarSerializer,
@@ -40,7 +40,7 @@ class MyCalendarView(CacheHeadersMixin, APIView):
 
 
 class SharedCalendarResolveView(CacheHeadersMixin, APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
     cache_policy = "no_store"
 
     def get(self, request, share_token: str):
@@ -167,7 +167,7 @@ class ConsolidatedCalendarSlotsView(CacheHeadersMixin, APIView):
             AvailabilitySlot.objects.filter(start_datetime__gte=cutoff)
             .filter(own_q | visible_q)
             .select_related("owner")
-            .prefetch_related("activities", "activities__interests")
+            .prefetch_related(prefetch_activities_with_counts())
             .order_by("start_datetime", "id")
             .distinct()
         )

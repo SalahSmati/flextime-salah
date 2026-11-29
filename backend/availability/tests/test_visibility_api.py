@@ -115,7 +115,8 @@ def test_visitor_sees_visible_activities_only(api_client):
     api_client.force_authenticate(user=interested)
     resp2 = api_client.get(f"/api/v1/calendars/{owner.calendar.id}/slots/")
     data2 = {s["id"]: s for s in resp2.json()}
-    assert any(a["id"] == closed_activity.id for a in data2[closed_slot.id]["activities"])
+    visible_closed = next(a for a in data2[closed_slot.id]["activities"] if a["id"] == closed_activity.id)
+    assert visible_closed["interested_count"] == 1
 
 
 @pytest.mark.django_db

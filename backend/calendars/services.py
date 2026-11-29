@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import exceptions
@@ -20,9 +21,9 @@ def get_calendar_by_share_token(share_token: str) -> Calendar:
 
 
 @transaction.atomic
-def resolve_shared_calendar(*, share_token: str, viewer: User) -> tuple[Calendar, CalendarAccess | None]:
+def resolve_shared_calendar(*, share_token: str, viewer) -> tuple[Calendar, CalendarAccess | None]:
     calendar = get_calendar_by_share_token(share_token)
-    if calendar.owner_id == viewer.id:
+    if not viewer.is_authenticated or calendar.owner_id == viewer.id:
         return calendar, None
 
     access, _ = CalendarAccess.objects.get_or_create(
@@ -42,6 +43,13 @@ def accessible_calendars_queryset(*, visitor: User):
     return (
         CalendarAccess.objects.filter(visitor=visitor, archived_by_visitor=False)
         .select_related("creator", "creator__calendar")
+        .annotate(
+            slot_count=Count(
+                "creator__availability_slots",
+                filter=Q(creator__availability_slots__start_datetime__gte=timezone.now()),
+                distinct=True,
+            )
+        )
         .order_by("creator__first_name", "creator__last_name", "id")
     )
 

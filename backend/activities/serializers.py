@@ -5,9 +5,19 @@ from rest_framework import serializers
 from activities.models import ActivityCategory, ActivitySuggestion
 
 
-class ActivitySerializer(serializers.ModelSerializer):
-    interested_count = serializers.IntegerField(read_only=True, default=0)
+class InterestedCountMixin(serializers.Serializer):
+    """Expose the number of interested users, using an annotation when present."""
 
+    interested_count = serializers.SerializerMethodField()
+
+    def get_interested_count(self, obj):
+        annotated = getattr(obj, "interested_count", None)
+        if annotated is not None:
+            return annotated
+        return obj.interests.count()
+
+
+class ActivitySerializer(InterestedCountMixin, serializers.ModelSerializer):
     class Meta:
         model = ActivitySuggestion
         fields = [
