@@ -1,0 +1,177 @@
+import pytest
+from rest_framework.test import APIClient
+
+from accounts.services import create_user
+from calendars.models import CalendarAccess
+
+
+@pytest.fixture
+def api_client():
+    return APIClient()
+
+
+@pytest.mark.django_db
+def test_my_calendar_returns_share_info_no_email(api_client):
+    user = create_user(email="me@example.com", first_name="John", last_name="Smith")
+    api_client.force_authenticate(user=user)
+
+    resp = api_client.get("/api/v1/calendars/me/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["share_token"]
+    assert body["share_slug"].endswith(body["share_token"])
+    assert "john" in body["share_slug"]
+    assert "email" not in body["owner"]
+    assert resp["Cache-Control"] == "private, no-cache"
+    assert "ETag" in resp
+
+
+@pytest.mark.django_db
+def test_shared_calendar_resolve_creates_access(api_client):
+    owner = create_user(email="owner@example.com", first_name="Owner", last_name="One")
+    visitor = create_user(email="visitor@example.com", first_name="Visitor", last_name="One")
+    token = owner.calendar.share_token
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get(f"/api/v1/calendars/shared/{token}/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["owner"]["first_name"] == "Owner"
+    assert "email" not in body["owner"]
+    assert body["access_id"] is not None
+    assert CalendarAccess.objects.filter(creator=owner, visitor=visitor).count() == 1
+    assert resp["Cache-Control"] == "no-store"
+
+    # idempotent
+    resp2 = api_client.get(f"/api/v1/calendars/shared/{token}/")
+    assert resp2.status_code == 200
+    assert CalendarAccess.objects.filter(creator=owner, visitor=visitor).count() == 1
+
+
+@pytest.mark.django_db
+def test_shared_resolve_owner_does_not_create_access(api_client):
+    owner = create_user(email="owner2@example.com", first_name="Owner", last_name="Two")
+    api_client.force_authenticate(user=owner)
+
+    resp = api_client.get(f"/api/v1/calendars/shared/{owner.calendar.share_token}/")
+    assert resp.status_code == 200
+    assert resp.json()["access_id"] is None
+    assert not CalendarAccess.objects.filter(creator=owner, visitor=owner).exists()
+
+
+@pytest.mark.django_db
+def test_shared_resolve_invalid_token_404(api_client):
+    user = create_user(email="u3@example.com", first_name="U", last_name="Three")
+    api_client.force_authenticate(user=user)
+    resp = api_client.get("/api/v1/calendars/shared/not-a-real-token/")
+    assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+def test_archived_calendar_unarchives_on_shared_resolve(api_client):
+    owner = create_user(email="owner4@example.com", first_name="Owner", last_name="Four")
+    visitor = create_user(email="visitor4@example.com", first_name="Visitor", last_name="Four")
+    access = CalendarAccess.objects.create(creator=owner, visitor=visitor, archived_by_visitor=True)
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get(f"/api/v1/calendars/shared/{owner.calendar.share_token}/")
+    assert resp.status_code == 200
+    access.refresh_from_db()
+    assert access.archived_by_visitor is False
+    assert access.archived_at is None
+
+
+@pytest.mark.django_db
+def test_accessible_calendars_excludes_archived_and_hides_blocked(api_client):
+    owner1 = create_user(email="o5a@example.com", first_name="Alice", last_name="A")
+    owner2 = create_user(email="o5b@example.com", first_name="Bob", last_name="B")
+    visitor = create_user(email="v5@example.com", first_name="Visitor", last_name="Five")
+    CalendarAccess.objects.create(creator=owner1, visitor=visitor, archived_by_visitor=False)
+    CalendarAccess.objects.create(creator=owner2, visitor=visitor, archived_by_visitor=True)
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get("/api/v1/calendars/accessible/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["creator"]["first_name"] == "Alice"
+    assert "blocked_by_creator" not in body[0]
+    assert "blocked_at" not in body[0]
+    assert "email" not in body[0]["creator"]
+
+
+@pytest.mark.django_db
+def test_visitor_can_archive_and_unarchive(api_client):
+    owner = create_user(email="o6@example.com", first_name="Owner", last_name="Six")
+    visitor = create_user(email="v6@example.com", first_name="Visitor", last_name="Six")
+    access = CalendarAccess.objects.create(creator=owner, visitor=visitor)
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.patch(f"/api/v1/calendar-access/{access.id}/archive/", {"archived": True}, format="json")
+    assert resp.status_code == 200
+    access.refresh_from_db()
+    assert access.archived_by_visitor is True
+    assert access.archived_at is not None
+    assert "blocked_by_creator" not in resp.json()
+
+    resp2 = api_client.patch(f"/api/v1/calendar-access/{access.id}/archive/", {"archived": False}, format="json")
+    assert resp2.status_code == 200
+    access.refresh_from_db()
+    assert access.archived_by_visitor is False
+    assert access.archived_at is None
+
+
+@pytest.mark.django_db
+def test_owner_can_block_and_unblock_visitor(api_client):
+    owner = create_user(email="o7@example.com", first_name="Owner", last_name="Seven")
+    visitor = create_user(email="v7@example.com", first_name="Visitor", last_name="Seven")
+    access = CalendarAccess.objects.create(creator=owner, visitor=visitor)
+    api_client.force_authenticate(user=owner)
+
+    resp = api_client.patch(f"/api/v1/calendar-access/{access.id}/block/", {"blocked": True}, format="json")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["blocked_by_creator"] is True
+    assert body["blocked_at"] is not None
+    assert "email" not in body["visitor"]
+
+    resp2 = api_client.patch(f"/api/v1/calendar-access/{access.id}/block/", {"blocked": False}, format="json")
+    assert resp2.status_code == 200
+    access.refresh_from_db()
+    assert access.blocked_by_creator is False
+    assert access.blocked_at is None
+
+
+@pytest.mark.django_db
+def test_archive_block_wrong_user_404(api_client):
+    owner = create_user(email="o8@example.com", first_name="Owner", last_name="Eight")
+    visitor = create_user(email="v8@example.com", first_name="Visitor", last_name="Eight")
+    other = create_user(email="x8@example.com", first_name="Other", last_name="Eight")
+    access = CalendarAccess.objects.create(creator=owner, visitor=visitor)
+
+    api_client.force_authenticate(user=other)
+    assert api_client.patch(f"/api/v1/calendar-access/{access.id}/archive/", {"archived": True}, format="json").status_code == 404
+    assert api_client.patch(f"/api/v1/calendar-access/{access.id}/block/", {"blocked": True}, format="json").status_code == 404
+
+    # visitor cannot block, owner cannot archive via these endpoints
+    api_client.force_authenticate(user=visitor)
+    assert api_client.patch(f"/api/v1/calendar-access/{access.id}/block/", {"blocked": True}, format="json").status_code == 404
+    api_client.force_authenticate(user=owner)
+    assert api_client.patch(f"/api/v1/calendar-access/{access.id}/archive/", {"archived": True}, format="json").status_code == 404
+
+
+@pytest.mark.django_db
+def test_owner_can_list_accesses(api_client):
+    owner = create_user(email="o9@example.com", first_name="Owner", last_name="Nine")
+    v1 = create_user(email="v9a@example.com", first_name="V", last_name="One")
+    v2 = create_user(email="v9b@example.com", first_name="V", last_name="Two")
+    CalendarAccess.objects.create(creator=owner, visitor=v1)
+    CalendarAccess.objects.create(creator=owner, visitor=v2, blocked_by_creator=True)
+    api_client.force_authenticate(user=owner)
+
+    resp = api_client.get("/api/v1/calendars/me/accesses/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 2
+    assert all("email" not in item["visitor"] for item in body)
+    assert any(item["blocked_by_creator"] is True for item in body)

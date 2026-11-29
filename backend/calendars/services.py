@@ -1,12 +1,91 @@
 from __future__ import annotations
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import exceptions
 
 from accounts.models import User
-from calendars.models import Calendar
+from calendars.models import Calendar, CalendarAccess
 
 
 @transaction.atomic
 def get_or_create_calendar_for_user(user: User) -> Calendar:
     calendar, _ = Calendar.objects.get_or_create(owner=user)
     return calendar
+
+
+def get_calendar_by_share_token(share_token: str) -> Calendar:
+    return get_object_or_404(Calendar.objects.select_related("owner"), share_token=share_token)
+
+
+@transaction.atomic
+def resolve_shared_calendar(*, share_token: str, viewer: User) -> tuple[Calendar, CalendarAccess | None]:
+    calendar = get_calendar_by_share_token(share_token)
+    if calendar.owner_id == viewer.id:
+        return calendar, None
+
+    access, _ = CalendarAccess.objects.get_or_create(
+        creator=calendar.owner,
+        visitor=viewer,
+        defaults={"first_accessed_at": timezone.now()},
+    )
+    # If previously archived, reopening shared URL should unarchive access (Stage 0 decision).
+    if access.archived_by_visitor:
+        access.archived_by_visitor = False
+        access.archived_at = None
+        access.save(update_fields=["archived_by_visitor", "archived_at"])
+    return calendar, access
+
+
+def accessible_calendars_queryset(*, visitor: User):
+    return (
+        CalendarAccess.objects.filter(visitor=visitor, archived_by_visitor=False)
+        .select_related("creator", "creator__calendar")
+        .order_by("creator__first_name", "creator__last_name", "id")
+    )
+
+
+@transaction.atomic
+def set_calendar_archived(*, access: CalendarAccess, archived: bool) -> CalendarAccess:
+    if access.archived_by_visitor == archived:
+        # Keep timestamp stable when no change; if archiving and timestamp missing, set it.
+        if archived and access.archived_at is None:
+            access.archived_at = timezone.now()
+            access.save(update_fields=["archived_at"])
+        return access
+    access.archived_by_visitor = archived
+    access.archived_at = timezone.now() if archived else None
+    access.save(update_fields=["archived_by_visitor", "archived_at"])
+    return access
+
+
+@transaction.atomic
+def set_user_blocked(*, access: CalendarAccess, blocked: bool) -> CalendarAccess:
+    if access.blocked_by_creator == blocked:
+        if blocked and access.blocked_at is None:
+            access.blocked_at = timezone.now()
+            access.save(update_fields=["blocked_at"])
+        return access
+    access.blocked_by_creator = blocked
+    access.blocked_at = timezone.now() if blocked else None
+    access.save(update_fields=["blocked_by_creator", "blocked_at"])
+    return access
+
+
+def get_access_for_visitor_or_404(*, visitor: User, pk: int) -> CalendarAccess:
+    try:
+        return CalendarAccess.objects.select_related("creator", "visitor", "creator__calendar").get(
+            pk=pk, visitor=visitor
+        )
+    except CalendarAccess.DoesNotExist as exc:
+        raise exceptions.NotFound("Not found.") from exc
+
+
+def get_access_for_creator_or_404(*, creator: User, pk: int) -> CalendarAccess:
+    try:
+        return CalendarAccess.objects.select_related("creator", "visitor", "creator__calendar").get(
+            pk=pk, creator=creator
+        )
+    except CalendarAccess.DoesNotExist as exc:
+        raise exceptions.NotFound("Not found.") from exc
