@@ -2295,6 +2295,13 @@ button:disabled {
   line-height: 1.6;
 }
 
+.auth-card__hint {
+  margin: 12px 0 0;
+  color: #73786b;
+  font-size: 12px;
+  text-align: center;
+}
+
 .text-button {
   min-height: 44px;
   border: 0;

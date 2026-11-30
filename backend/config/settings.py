@@ -213,6 +213,9 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
+# Per-recipient cooldown for magic-link emails, independent of IP throttling.
+SIGN_IN_EMAIL_COOLDOWN_SECONDS = env_int("SIGN_IN_EMAIL_COOLDOWN_SECONDS", 60)
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "FlexTime API",
     "DESCRIPTION": "FlexTime backend REST API.",

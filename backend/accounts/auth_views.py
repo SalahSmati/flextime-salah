@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib.auth import login, logout
+from django.core.cache import cache
 from django.core.mail import EmailMultiAlternatives
 from django.middleware.csrf import get_token
 from django.template.loader import render_to_string
@@ -22,6 +23,19 @@ def _frontend_base_url(request) -> str:
     if configured:
         return configured
     return f"{request.scheme}://{request.get_host()}".rstrip("/")
+
+
+def _sign_in_email_key(email: str) -> str:
+    return f"signin-email:{email.strip().lower()}"
+
+
+def _recent_sign_in_email(email: str) -> bool:
+    return cache.get(_sign_in_email_key(email)) is not None
+
+
+def _mark_sign_in_email_sent(email: str) -> None:
+    timeout = getattr(settings, "SIGN_IN_EMAIL_COOLDOWN_SECONDS", 60)
+    cache.set(_sign_in_email_key(email), True, timeout=timeout)
 
 
 def _send_sign_in_email(*, request, user: User, token: str) -> None:
@@ -60,6 +74,7 @@ class AuthMeView(APIView):
 class AuthSignUpView(APIView):
     authentication_classes = [CsrfExemptSessionAuthentication]
     permission_classes = [AllowAny]
+    throttle_scope = "auth_sign_in"
 
     def post(self, request):
         data = request.data or {}
@@ -73,14 +88,19 @@ class AuthSignUpView(APIView):
         if user is None:
             user = create_user(email=email, first_name=first_name, last_name=last_name)
 
+        # Suppress duplicate delivery without changing the response shape.
+        if _recent_sign_in_email(email):
+            return Response({"ok": True})
         token = make_sign_in_token(user=user)
         _send_sign_in_email(request=request, user=user, token=token)
+        _mark_sign_in_email_sent(email)
         return Response({"ok": True})
 
 
 class AuthSignInView(APIView):
     authentication_classes = [CsrfExemptSessionAuthentication]
     permission_classes = [AllowAny]
+    throttle_scope = "auth_sign_in"
 
     def post(self, request):
         data = request.data or {}
@@ -91,8 +111,11 @@ class AuthSignInView(APIView):
             user = User.objects.get(email=email, is_active=True)
         except User.DoesNotExist:
             return Response({"code": "not_found", "detail": "Not found."}, status=404)
+        if _recent_sign_in_email(email):
+            return Response({"ok": True})
         token = make_sign_in_token(user=user)
         _send_sign_in_email(request=request, user=user, token=token)
+        _mark_sign_in_email_sent(email)
         return Response({"ok": True})
 
 

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../components/Icon'
 import { Button, inputClass, Logo } from '../components/ui'
 import { ApiError, requestSignIn, requestSignUp } from '../lib/api'
 
 type Mode = 'signin' | 'signup'
+
+const RESEND_COOLDOWN_SECONDS = 60
 
 export function SignInPage() {
   const [mode, setMode] = useState<Mode>('signin')
@@ -13,11 +15,39 @@ export function SignInPage() {
   const [lastName, setLastName] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const submitLock = useRef(false)
+  const cooldownTimer = useRef<ReturnType<typeof window.setInterval> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimer.current !== null) {
+        window.clearInterval(cooldownTimer.current)
+      }
+    }
+  }, [])
+
+  const startCooldown = () => {
+    const deadline = Date.now() + RESEND_COOLDOWN_SECONDS * 1000
+    setCooldown(RESEND_COOLDOWN_SECONDS)
+    if (cooldownTimer.current !== null) {
+      window.clearInterval(cooldownTimer.current)
+    }
+    cooldownTimer.current = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      setCooldown(remaining)
+      if (remaining === 0 && cooldownTimer.current !== null) {
+        window.clearInterval(cooldownTimer.current)
+        cooldownTimer.current = null
+      }
+    }, 1000)
+  }
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (busy) return
+    if (submitLock.current || busy || cooldown > 0) return
+    submitLock.current = true
     setBusy(true)
     setError(null)
     try {
@@ -27,6 +57,7 @@ export function SignInPage() {
         await requestSignIn(email)
       }
       setSent(true)
+      startCooldown()
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setError('No account found for that email. Create an account first.')
@@ -37,7 +68,14 @@ export function SignInPage() {
       }
     } finally {
       setBusy(false)
+      submitLock.current = false
     }
+  }
+
+  const showForm = () => {
+    if (cooldown > 0) return
+    setSent(false)
+    setError(null)
   }
 
   return (
@@ -54,9 +92,19 @@ export function SignInPage() {
               <p className="auth-card__copy">
                 We sent a sign-in link to {email}.
               </p>
-              <Button variant="secondary" className="button--full" onClick={() => setSent(false)}>
+              <Button
+                variant="secondary"
+                className="button--full"
+                disabled={cooldown > 0}
+                onClick={showForm}
+              >
                 Use another email
               </Button>
+              {cooldown > 0 && (
+                <p className="auth-card__hint" aria-live="polite">
+                  You can send another link in {cooldown}s.
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -108,13 +156,14 @@ export function SignInPage() {
                     {error}
                   </p>
                 )}
-                <Button type="submit" disabled={busy} className="button--full">
+                <Button type="submit" disabled={busy || cooldown > 0} className="button--full">
                   {busy ? 'Sending your link…' : 'Send me a sign-in link'}
                   {!busy && <Icon name="arrow" size={16} />}
                 </Button>
               </form>
               <button
                 className="text-button button--full"
+                disabled={cooldown > 0}
                 onClick={() => {
                   setMode(mode === 'signup' ? 'signin' : 'signup')
                   setError(null)

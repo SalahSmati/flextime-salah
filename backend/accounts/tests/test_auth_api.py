@@ -1,6 +1,8 @@
 import pytest
 from django.core import mail
+from django.core.cache import cache
 from rest_framework.test import APIClient
+from rest_framework.throttling import ScopedRateThrottle
 
 from accounts.models import SignInToken, User
 from accounts.services import create_user
@@ -94,6 +96,82 @@ def test_signin_email_has_branded_html_alternative(api_client, settings):
     assert "/auth/verify?token=" in html
     assert "30 minutes" in html
     assert "single use" in html
+
+
+@pytest.mark.django_db
+def test_rapid_signin_requests_send_only_one_email(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    cache.clear()
+    user = create_user(email="dedupe@example.com", first_name="D", last_name="U")
+
+    for _ in range(2):
+        resp = api_client.post(
+            "/api/v1/auth/sign-in", {"email": user.email}, format="json"
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"ok": True}
+
+    assert len(mail.outbox) == 1
+    assert SignInToken.objects.filter(user=user).count() == 1
+
+
+@pytest.mark.django_db
+def test_email_cooldown_is_per_recipient(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    cache.clear()
+    first = create_user(email="first@example.com", first_name="F", last_name="U")
+    second = create_user(email="second@example.com", first_name="S", last_name="U")
+
+    assert api_client.post(
+        "/api/v1/auth/sign-in", {"email": first.email}, format="json"
+    ).status_code == 200
+    assert api_client.post(
+        "/api/v1/auth/sign-in", {"email": first.email}, format="json"
+    ).status_code == 200
+    assert api_client.post(
+        "/api/v1/auth/sign-in", {"email": second.email}, format="json"
+    ).status_code == 200
+
+    assert len(mail.outbox) == 2
+    assert SignInToken.objects.filter(user=first).count() == 1
+    assert SignInToken.objects.filter(user=second).count() == 1
+
+
+@pytest.mark.django_db
+def test_auth_sign_in_scope_throttles_repeated_requests(api_client, settings, monkeypatch):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    monkeypatch.setattr(
+        ScopedRateThrottle,
+        "THROTTLE_RATES",
+        {**ScopedRateThrottle.THROTTLE_RATES, "auth_sign_in": "2/minute"},
+    )
+    cache.clear()
+    remote_addr = "10.9.8.7"
+
+    first = api_client.post(
+        "/api/v1/auth/sign-up",
+        {"email": "throttled@example.com", "first_name": "T", "last_name": "U"},
+        format="json",
+        REMOTE_ADDR=remote_addr,
+    )
+    second = api_client.post(
+        "/api/v1/auth/sign-in",
+        {"email": "throttled@example.com"},
+        format="json",
+        REMOTE_ADDR=remote_addr,
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    third = api_client.post(
+        "/api/v1/auth/sign-in",
+        {"email": "throttled@example.com"},
+        format="json",
+        REMOTE_ADDR=remote_addr,
+    )
+    assert third.status_code == 429
+    assert third.json()["code"] == "throttled"
+    assert "Retry-After" in third
 
 
 @pytest.mark.django_db
