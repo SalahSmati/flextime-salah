@@ -232,3 +232,5 @@ With more time, I would tackle these next:
 6. **Holiday-Aware Availability:** support automatic holiday days and explicitly distinguish weekends from normal open days when creating and displaying availability.
 7. **Smart Alerts:** for example, notify me when two or more people whose calendars I follow are free at the same time and there is an Open activity I would be interested in, or send a reminder shortly before a confirmed activity starts.
 8. **Admin / Super-Admin:** add a management role to administer users.
+9. **Benchmarking:** benchmark the solution (API response times, query counts, and frontend load performance) to establish baselines and guide optimization.
+10. **Automated Code Review with SonarQube:** scan the codebase with SonarQube to catch code smells, bugs, and security issues early and continuously improve code quality.
