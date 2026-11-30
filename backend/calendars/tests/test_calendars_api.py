@@ -109,11 +109,42 @@ def test_accessible_calendars_excludes_archived_and_hides_blocked(api_client):
     resp = api_client.get("/api/v1/calendars/accessible/")
     assert resp.status_code == 200
     body = resp.json()
+    shared = [item for item in body if not item.get("is_self")]
+    assert len(shared) == 1
+    assert shared[0]["creator"]["first_name"] == "Alice"
+    assert "blocked_by_creator" not in shared[0]
+    assert "blocked_at" not in shared[0]
+    assert "email" not in shared[0]["creator"]
+
+
+@pytest.mark.django_db
+def test_archived_calendars_endpoint_lists_only_archived(api_client):
+    active_owner = create_user(email="o5d@example.com", first_name="Alice", last_name="Active")
+    archived_owner = create_user(email="o5e@example.com", first_name="Bob", last_name="Archived")
+    visitor = create_user(email="v5d@example.com", first_name="Archived", last_name="Visitor")
+    CalendarAccess.objects.create(creator=active_owner, visitor=visitor)
+    archived = CalendarAccess.objects.create(
+        creator=archived_owner, visitor=visitor, archived_by_visitor=True
+    )
+    start = timezone.now() + timedelta(days=1)
+    AvailabilitySlot.objects.create(
+        owner=archived_owner,
+        start_datetime=start,
+        end_datetime=start + timedelta(hours=1),
+    )
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get("/api/v1/calendars/archived/")
+    assert resp.status_code == 200
+    body = resp.json()
     assert len(body) == 1
-    assert body[0]["creator"]["first_name"] == "Alice"
-    assert "blocked_by_creator" not in body[0]
-    assert "blocked_at" not in body[0]
-    assert "email" not in body[0]["creator"]
+    entry = body[0]
+    assert entry["id"] == archived.id
+    assert entry["creator"]["first_name"] == "Bob"
+    assert entry["archived_by_visitor"] is True
+    assert entry["slot_count"] == 1
+    assert "blocked_by_creator" not in entry
+    assert "email" not in entry["creator"]
 
 
 @pytest.mark.django_db
@@ -133,7 +164,32 @@ def test_accessible_calendars_count_upcoming_slots(api_client):
 
     resp = api_client.get("/api/v1/calendars/accessible/")
     assert resp.status_code == 200
-    assert resp.json()[0]["slot_count"] == 1
+    shared = next(item for item in resp.json() if not item.get("is_self"))
+    assert shared["slot_count"] == 1
+
+
+@pytest.mark.django_db
+def test_accessible_calendars_includes_self_calendar_marker(api_client):
+    user = create_user(email="self@example.com", first_name="Self", last_name="Owner")
+    upcoming = timezone.now() + timedelta(days=1)
+    past = timezone.now() - timedelta(days=1)
+    for start in (upcoming, past):
+        AvailabilitySlot.objects.create(
+            owner=user,
+            start_datetime=start,
+            end_datetime=start + timedelta(hours=1),
+        )
+    api_client.force_authenticate(user=user)
+
+    resp = api_client.get("/api/v1/calendars/accessible/")
+    assert resp.status_code == 200
+    self_entry = next(item for item in resp.json() if item.get("is_self") is True)
+    assert self_entry["creator"]["id"] == user.id
+    assert self_entry["owner"]["id"] == user.id
+    assert self_entry["creator"]["first_name"] == "Self"
+    assert "email" not in self_entry["creator"]
+    assert self_entry["slot_count"] == 1
+    assert not CalendarAccess.objects.filter(creator=user, visitor=user).exists()
 
 
 @pytest.mark.django_db

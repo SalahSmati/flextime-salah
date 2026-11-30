@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework import exceptions
 
 from accounts.models import User
+from availability.models import AvailabilitySlot
 from calendars.models import Calendar, CalendarAccess
 
 # token_urlsafe(16) always produces 22 URL-safe characters.
@@ -17,6 +18,33 @@ SHARE_TOKEN_LENGTH = 22
 def get_or_create_calendar_for_user(user: User) -> Calendar:
     calendar, _ = Calendar.objects.get_or_create(owner=user)
     return calendar
+
+
+def self_calendar_entry(*, user: User) -> dict:
+    """Synthesize the user's own calendar without creating a self-access row."""
+    calendar = get_or_create_calendar_for_user(user)
+    owner = {
+        "id": user.id,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+    }
+    slot_count = AvailabilitySlot.objects.filter(
+        owner=user, start_datetime__gte=timezone.now()
+    ).count()
+    return {
+        "id": calendar.id,
+        "calendar_id": calendar.id,
+        "creator": owner,
+        "owner": owner,
+        "slot_count": slot_count,
+        "share_token": calendar.share_token,
+        "share_slug": calendar.share_slug,
+        "access_id": None,
+        "archived_by_visitor": False,
+        "first_accessed_at": None,
+        "archived_at": None,
+        "is_self": True,
+    }
 
 
 def get_calendar_by_share_token(share_token: str) -> Calendar:
@@ -52,9 +80,9 @@ def resolve_shared_calendar(*, share_token: str, viewer) -> tuple[Calendar, Cale
     return calendar, access
 
 
-def accessible_calendars_queryset(*, visitor: User):
+def accessible_calendars_queryset(*, visitor: User, archived: bool = False):
     return (
-        CalendarAccess.objects.filter(visitor=visitor, archived_by_visitor=False)
+        CalendarAccess.objects.filter(visitor=visitor, archived_by_visitor=archived)
         .select_related("creator", "creator__calendar")
         .annotate(
             slot_count=Count(

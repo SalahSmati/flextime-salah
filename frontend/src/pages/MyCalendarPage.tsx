@@ -13,9 +13,11 @@ import {
   type CalendarView,
 } from '../components/calendar-parts'
 import { Icon } from '../components/Icon'
+import { SlotFilters } from '../components/slot-filters'
 import { Button, Modal } from '../components/ui'
 import { useDashboardActions, useMyCalendar, useSlots } from '../lib/dashboard-queries'
 import {
+  effectiveEndDate,
   formatTime,
   groupSlotsByDate,
   shiftDateKey,
@@ -23,6 +25,14 @@ import {
   weekDateKeys,
 } from '../lib/date-format'
 import type { AppShellOutletContext } from '../lib/layout-context'
+import {
+  categoryOptionsFromSlots,
+  emptySlotFilters,
+  filterSlots,
+  hasActiveSlotFilters,
+  ownerOptionsFromSlots,
+  type SlotFilterValues,
+} from '../lib/slot-filters'
 import type { SlotInput, SlotSummary } from '../lib/types'
 
 const mobileDetailQuery = '(max-width: 1023px)'
@@ -48,12 +58,36 @@ export function MyCalendarPage() {
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [slotModalOpen, setSlotModalOpen] = useState(newRequested)
   const [copyFallback, setCopyFallback] = useState<string | null>(null)
+  const [filters, setFilters] = useState<SlotFilterValues>(emptySlotFilters)
 
   const today = todayKey()
+  // The last-7-days rule still applies to both views; week navigation changes which
+  // in-range dates are visible, not which slots are allowed.
   const minDate = shiftDateKey(today, -7)
-  const weekDays = useMemo(() => weekDateKeys(today), [today])
+  const [weekStart, setWeekStart] = useState(() => weekDateKeys(today)[0])
+  const weekDays = useMemo(() => weekDateKeys(weekStart), [weekStart])
 
-  const slots = useMemo(
+  const changeWeek = (days: number) => {
+    setWeekStart((current) => shiftDateKey(current, days))
+    setFilterDate(null)
+  }
+
+  const goToThisWeek = () => {
+    setWeekStart(weekDateKeys(today)[0])
+    setFilterDate(null)
+  }
+
+  const newSlotDate = shiftDateKey(today, 1)
+
+  const setFilter = <K extends keyof SlotFilterValues>(key: K, value: SlotFilterValues[K]) => {
+    setFilters((current) => ({ ...current, [key]: value }))
+  }
+
+  const clearFilters = () => setFilters(emptySlotFilters)
+
+  // Ownership is checked before any user-selected filter so the owner chips can
+  // only ever contain slots the current user is allowed to see.
+  const baseSlots = useMemo(
     () =>
       (slotsQuery.data ?? [])
         .filter((slot) => slot.date >= minDate && (!user || slot.ownerId === user.id))
@@ -62,13 +96,28 @@ export function MyCalendarPage() {
           (a, b) =>
             a.date.localeCompare(b.date) ||
             formatTime(a.start).localeCompare(formatTime(b.start)) ||
+            effectiveEndDate(a).localeCompare(effectiveEndDate(b)) ||
             formatTime(a.end).localeCompare(formatTime(b.end)) ||
             a.id.localeCompare(b.id),
         ),
     [slotsQuery.data, minDate, user],
   )
+  const categoryOptions = useMemo(() => categoryOptionsFromSlots(baseSlots), [baseSlots])
+  const ownerOptions = useMemo(
+    () => ownerOptionsFromSlots(baseSlots, { currentUserId: user?.id }),
+    [baseSlots, user?.id],
+  )
+  const slots = useMemo(() => filterSlots(baseSlots, filters), [baseSlots, filters])
+  const filtersActive = hasActiveSlotFilters(filters)
   const groups = useMemo(() => groupSlotsByDate(slots), [slots])
   const listedGroups = filterDate ? groups.filter((group) => group.date === filterDate) : groups
+  const weekSlots = useMemo(
+    () => slots.filter((slot) => weekDays.includes(slot.date)),
+    [slots, weekDays],
+  )
+  const shownWeekSlots = filterDate
+    ? weekSlots.filter((slot) => slot.date === filterDate)
+    : weekSlots
   const selected = slots.find((slot) => slot.id === selectedId) ?? null
   const shareUrl = calendar.data?.shareUrl
 
@@ -92,6 +141,7 @@ export function MyCalendarPage() {
         (slot) =>
           slot.date === input.date &&
           formatTime(slot.start) === input.start &&
+          effectiveEndDate(slot) === input.endDate &&
           formatTime(slot.end) === input.end &&
           (!user || slot.ownerId === user.id),
       )
@@ -177,7 +227,9 @@ export function MyCalendarPage() {
           <div className="mycalendar-list__head">
             <div className="section-heading">
               <h2>Your availability</h2>
-              <span className="section-heading__count">{slots.length}</span>
+              <span className="section-heading__count">
+                {view === 'Week' ? weekSlots.length : slots.length}
+              </span>
             </div>
             <ViewToggle
               view={view}
@@ -188,12 +240,25 @@ export function MyCalendarPage() {
             />
           </div>
 
+          <SlotFilters
+            categoryOptions={categoryOptions}
+            ownerOptions={ownerOptions}
+            values={filters}
+            onCategoryChange={(value) => setFilter('category', value)}
+            onStatusChange={(value) => setFilter('status', value)}
+            onOwnerChange={(value) => setFilter('owner', value)}
+            onClear={clearFilters}
+          />
+
           <WeekStrip
             days={weekDays}
             selectedDate={filterDate}
             hasSlot={(date) => slots.some((slot) => slot.date === date)}
             onSelect={(date) => setFilterDate((current) => (current === date ? null : date))}
             onClear={() => setFilterDate(null)}
+            onPreviousWeek={() => changeWeek(-7)}
+            onNextWeek={() => changeWeek(7)}
+            onThisWeek={goToThisWeek}
           />
 
           {slotsQuery.isPending ? (
@@ -208,24 +273,43 @@ export function MyCalendarPage() {
                 Retry
               </Button>
             </div>
-          ) : listedGroups.length === 0 ? (
+          ) : slots.length === 0 ? (
             <div className="state-note">
               <Icon name="sun" size={30} />
-              <p>Nothing planned yet.</p>
-              <p className="state-note__text">
-                Create a slot to see its date and activities here.
+              <p>
+                {filtersActive
+                  ? 'No slots match these filters. Try clearing your filters.'
+                  : 'Nothing planned yet.'}
               </p>
-              <Button variant="secondary" onClick={() => setSlotModalOpen(true)}>
-                Create a slot
-              </Button>
+              {!filtersActive && (
+                <>
+                  <p className="state-note__text">
+                    Create a slot to see its date and activities here.
+                  </p>
+                  <Button variant="secondary" onClick={() => setSlotModalOpen(true)}>
+                    Create a slot
+                  </Button>
+                </>
+              )}
             </div>
           ) : view === 'List' ? (
-            <SlotGroupList groups={listedGroups} selectedId={selectedId} onSelect={chooseSlot} />
+            listedGroups.length === 0 ? (
+              <div className="state-note">
+                <Icon name="sun" size={30} />
+                <p>Nothing on this day.</p>
+                <Button variant="secondary" onClick={() => setFilterDate(null)}>
+                  Show all dates
+                </Button>
+              </div>
+            ) : (
+              <SlotGroupList groups={listedGroups} selectedId={selectedId} onSelect={chooseSlot} />
+            )
           ) : (
             <WeekGrid
               days={weekDays}
-              slots={filterDate ? slots.filter((slot) => slot.date === filterDate) : slots}
+              slots={shownWeekSlots}
               selectedId={selectedId}
+              selectedDate={filterDate}
               onSelect={chooseSlot}
             />
           )}
@@ -269,7 +353,7 @@ export function MyCalendarPage() {
         <SlotModal
           title="New slot"
           minDate={minDate}
-          initial={{ date: shiftDateKey(today, 1), start: '17:00', end: '19:00' }}
+          initial={{ date: newSlotDate, endDate: newSlotDate, start: '17:00', end: '19:00' }}
           onClose={() => setSlotModalOpen(false)}
           onSubmit={createSlot}
         />

@@ -22,6 +22,7 @@ from calendars.services import (
     get_access_for_visitor_or_404,
     get_or_create_calendar_for_user,
     resolve_shared_calendar,
+    self_calendar_entry,
     set_calendar_archived,
     set_user_blocked,
 )
@@ -67,6 +68,20 @@ class AccessibleCalendarsView(CacheHeadersMixin, APIView):
 
     def get(self, request):
         qs = accessible_calendars_queryset(visitor=request.user)
+        # Self-access rows are forbidden by the CalendarAccess constraint, so the
+        # user's own calendar is synthesized separately and marked for the UI.
+        shared = AccessibleCalendarSerializer(qs, many=True).data
+        return Response([self_calendar_entry(user=request.user), *shared])
+
+
+class ArchivedCalendarsView(CacheHeadersMixin, APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_cache_policy(self, request, response):  # noqa: ANN001, ARG002
+        return "private_no_cache" if request.method == "GET" else "no_store"
+
+    def get(self, request):
+        qs = accessible_calendars_queryset(visitor=request.user, archived=True)
         return Response(AccessibleCalendarSerializer(qs, many=True).data)
 
 

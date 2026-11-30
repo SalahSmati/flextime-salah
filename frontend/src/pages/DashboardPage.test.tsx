@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDateParts, shiftDateKey, todayKey } from '../lib/date-format'
+import { formatSlotTime, getDateParts, shiftDateKey, todayKey } from '../lib/date-format'
 import type { Activity, CalendarSummary, NamedUser, SlotSummary } from '../lib/types'
 
 const state = vi.hoisted(() => ({
@@ -82,16 +82,18 @@ function activity(overrides: Partial<Activity> = {}): Activity {
 }
 
 function slot(overrides: Partial<SlotSummary> = {}): SlotSummary {
+  const date = overrides.date ?? shiftDateKey(todayKey(), 1)
   return {
     id: 'slot-1',
     ownerId: 'owner-1',
     ownerName: 'Lee Chen',
-    date: shiftDateKey(todayKey(), 1),
+    date,
     start: '17:00',
     end: '19:00',
     status: 'Open',
     activities: [],
     ...overrides,
+    endDate: overrides.endDate ?? date,
   }
 }
 
@@ -172,6 +174,31 @@ describe('DashboardPage', () => {
     expect(screen.getByLabelText('Next up')).toHaveTextContent('Lee Chen')
     expect(screen.queryByText('Share my calendar')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New slot' })).not.toBeInTheDocument()
+  })
+
+  it('shows the end date for overnight slots in the focus card and detail panel', async () => {
+    const user = userEvent.setup()
+    const date = shiftDateKey(todayKey(), 1)
+    const endDate = shiftDateKey(date, 1)
+    const overnight = slot({
+      date,
+      endDate,
+      start: '23:00',
+      end: '02:00',
+      activities: [activity()],
+    })
+    renderPage({ slots: [overnight] })
+
+    const label = formatSlotTime(overnight)
+    expect(within(screen.getByLabelText('Next up')).getByText(label)).toBeInTheDocument()
+
+    await user.click(timeline().getByRole('button', { name: /23:00/ }))
+    const panel = detailPanel()
+    expect(panel.getAllByText(label).length).toBeGreaterThan(0)
+    expect(panel.getByText('+1 day')).toBeInTheDocument()
+    expect(panel.getByText(
+      `${getDateParts(date).longDate} → ${getDateParts(endDate).longDate}`,
+    )).toBeInTheDocument()
   })
 
   it('composes the owner chips with the week strip date filter', async () => {

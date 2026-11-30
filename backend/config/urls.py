@@ -6,7 +6,7 @@ from django.conf import settings
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-from common.views import ApiNotFoundView
+from common.views import ApiNotFoundView, HealthView
 
 api_v1_patterns = [
     path("", include("common.urls")),
@@ -32,6 +32,9 @@ api_v1_patterns += [
 ]
 
 urlpatterns = [
+    # Root-level aliases for external uptime/proxy probes that expect /health.
+    path("health", HealthView.as_view(), name="health-root"),
+    path("health/", HealthView.as_view(), name="health-root-slash"),
     path("api/v1/", include((api_v1_patterns, "api-v1"))),
 ]
 

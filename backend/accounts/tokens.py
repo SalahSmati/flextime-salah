@@ -16,8 +16,10 @@ def make_sign_in_token(*, user: User) -> str:
 
 
 def consume_sign_in_token(token: str) -> User:
+    if token is None or not str(token).strip():
+        raise ValueError("invalid token")
     try:
-        token_uuid = uuid.UUID(str(token))
+        token_uuid = uuid.UUID(str(token).strip())
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("invalid token") from exc
 

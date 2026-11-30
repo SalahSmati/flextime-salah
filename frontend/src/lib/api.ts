@@ -152,6 +152,11 @@ const readSlot = (value: unknown): SlotSummary => {
   const date = readString(record.date) ?? (startIso ? toIsoDate(startIso) : undefined)
   const start = readString(record.start) ?? (startIso ? toHm(startIso) : undefined)
   const end = readString(record.end) ?? (endIso ? toHm(endIso) : undefined)
+  const endDate =
+    readString(record.endDate) ??
+    readString(record.end_date) ??
+    (endIso ? toIsoDate(endIso) : undefined) ??
+    date
   const activitiesRaw = Array.isArray(record.activities) ? record.activities : []
   return {
     id,
@@ -159,6 +164,7 @@ const readSlot = (value: unknown): SlotSummary => {
     ownerName: readString(record.owner_name ?? record.ownerName) ?? undefined,
     date: readRequiredString(date, 'slot'),
     start: readRequiredString(start, 'slot'),
+    endDate: readRequiredString(endDate, 'slot'),
     end: readRequiredString(end, 'slot'),
     status: readStatus(record.status),
     activities: activitiesRaw.map((activity) => readActivity(activity, id)),
@@ -269,10 +275,13 @@ export function requestSignIn(email: string): Promise<void> {
   })
 }
 
-export function verifySignInToken(token: string): Promise<void> {
-  return request<void>('/auth/verify', {
+export async function verifySignInToken(token: string): Promise<void> {
+  if (typeof token !== 'string' || !token.trim()) {
+    throw new ApiError('Sign-in link is missing its token.', 400)
+  }
+  await request<void>('/auth/verify', {
     method: 'POST',
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token: token.trim() }),
   })
 }
 
@@ -296,36 +305,61 @@ export async function getSharedCalendar(token: string): Promise<SharedCalendar |
   }
 }
 
+function readCalendarSummary(entry: unknown): CalendarSummary {
+  const record = requireRecord(entry, 'calendar')
+  const creator = record.creator ?? record.owner
+  const owner = readPerson(creator)
+  const shareSlug = readString(record.share_slug ?? record.shareSlug)
+  const shareToken = readString(record.share_token ?? record.shareToken)
+  const isSelf =
+    typeof record.is_self === 'boolean'
+      ? record.is_self
+      : typeof record.isSelf === 'boolean'
+        ? record.isSelf
+        : false
+  return {
+    id: readRequiredId(record.calendar_id ?? record.id, 'calendar'),
+    owner,
+    slotCount: readCount(record.slot_count ?? record.slotCount ?? 0, 'calendar'),
+    shareUrl:
+      readString(record.share_url ?? record.shareUrl) ??
+      (shareSlug
+        ? calendarShareUrl(shareSlug)
+        : shareToken
+          ? calendarShareUrl(calendarSlugFromName(owner.name, shareToken))
+          : undefined),
+    accessId: isSelf ? undefined : readId(record.access_id ?? record.accessId ?? record.id),
+    archivedByVisitor:
+      typeof record.archived_by_visitor === 'boolean'
+        ? record.archived_by_visitor
+        : typeof record.archivedByVisitor === 'boolean'
+          ? record.archivedByVisitor
+          : false,
+    isSelf,
+  }
+}
+
 export async function getAccessibleCalendars(): Promise<CalendarSummary[]> {
   const raw = await request<unknown>('/calendars/accessible/')
   if (!Array.isArray(raw)) throw new ApiError('The API returned an invalid calendar list.')
+  return raw.map(readCalendarSummary)
+}
 
-  return raw.map((entry): CalendarSummary => {
-    const record = requireRecord(entry, 'calendar')
-    const creator = record.creator ?? record.owner
-    const owner = readPerson(creator)
-    const shareSlug = readString(record.share_slug ?? record.shareSlug)
-    const shareToken = readString(record.share_token ?? record.shareToken)
-    return {
-      id: readRequiredId(record.calendar_id ?? record.id, 'calendar'),
-      owner,
-      slotCount: readCount(record.slot_count ?? record.slotCount ?? 0, 'calendar'),
-      shareUrl:
-        readString(record.share_url ?? record.shareUrl) ??
-        (shareSlug
-          ? calendarShareUrl(shareSlug)
-          : shareToken
-            ? calendarShareUrl(calendarSlugFromName(owner.name, shareToken))
-            : undefined),
-      accessId: readId(record.access_id ?? record.accessId ?? record.id),
-      archivedByVisitor:
-        typeof record.archived_by_visitor === 'boolean'
-          ? record.archived_by_visitor
-          : typeof record.archivedByVisitor === 'boolean'
-            ? record.archivedByVisitor
-            : false,
-    }
-  })
+export async function getArchivedCalendars(): Promise<CalendarSummary[]> {
+  const raw = await request<unknown>('/calendars/archived/')
+  if (!Array.isArray(raw)) {
+    throw new ApiError('The API returned an invalid archived calendar list.')
+  }
+  return raw.map(readCalendarSummary)
+}
+
+/** Active and archived calendars for the Other calendars page. */
+export async function getOtherCalendars(): Promise<CalendarSummary[]> {
+  const [active, archived] = await Promise.all([
+    getAccessibleCalendars(),
+    getArchivedCalendars(),
+  ])
+  return [...active, ...archived]
 }
 
 export async function getMyCalendar(): Promise<MyCalendar> {
@@ -366,25 +400,22 @@ export async function getVisibleSlots(): Promise<SlotSummary[]> {
   return raw.map(readSlot)
 }
 
+const slotPayload = (input: SlotInput) => ({
+  start_datetime: `${input.date}T${input.start}:00Z`,
+  end_datetime: `${input.endDate || input.date}T${input.end}:00Z`,
+})
+
 export function createSlot(input: SlotInput): Promise<void> {
-  const body = {
-    start_datetime: `${input.date}T${input.start}:00Z`,
-    end_datetime: `${input.date}T${input.end}:00Z`,
-  }
   return request<void>('/slots/', {
     method: 'POST',
-    body: JSON.stringify(body),
+    body: JSON.stringify(slotPayload(input)),
   })
 }
 
 export function updateSlot(id: string, input: SlotInput): Promise<void> {
-  const body = {
-    start_datetime: `${input.date}T${input.start}:00Z`,
-    end_datetime: `${input.date}T${input.end}:00Z`,
-  }
   return request<void>(`/slots/${encodeURIComponent(id)}/`, {
     method: 'PATCH',
-    body: JSON.stringify(body),
+    body: JSON.stringify(slotPayload(input)),
   })
 }
 

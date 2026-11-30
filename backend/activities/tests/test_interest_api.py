@@ -50,6 +50,8 @@ def test_owner_cannot_express_interest_in_own_activity(api_client):
 
     resp = api_client.post(f"/api/v1/activities/{activity.id}/interest/")
     assert resp.status_code == 409
+    assert resp.json()["detail"] == "You are the owner."
+    assert not Interest.objects.filter(user=owner, activity=activity).exists()
 
 
 @pytest.mark.django_db
@@ -83,6 +85,22 @@ def test_remove_interest_and_closed_activity_removal(api_client):
     resp = api_client.delete(f"/api/v1/activities/{activity.id}/interest/")
     assert resp.status_code == 204
     assert not Interest.objects.filter(user=visitor, activity=activity).exists()
+
+
+@pytest.mark.django_db
+def test_owner_cannot_remove_interest_directly(api_client):
+    owner = create_user(email="io6@example.com", first_name="Owner", last_name="I6")
+    visitor = create_user(email="iv6@example.com", first_name="Vis", last_name="I6")
+    CalendarAccess.objects.create(creator=owner, visitor=visitor)
+    slot = make_slot(owner)
+    activity = ActivitySuggestion.objects.create(slot=slot, category=ActivityCategory.TENNIS, title="T")
+    interest = Interest.objects.create(user=visitor, activity=activity)
+    api_client.force_authenticate(user=owner)
+
+    resp = api_client.delete(f"/api/v1/activities/{activity.id}/interest/")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "You are the owner."
+    assert Interest.objects.filter(pk=interest.pk).exists()
 
 
 @pytest.mark.django_db

@@ -13,6 +13,8 @@ import { Avatar, Button, CategoryChip, ConfirmDialog, PageHeader, StatusChip } f
 import { addInterest, getAccessibleCalendars, removeInterest } from '../lib/api'
 import { useDashboardActions, useSlots } from '../lib/dashboard-queries'
 import {
+  effectiveEndDate,
+  formatSlotTime,
   formatTime,
   getDateParts,
   groupSlotsByDate,
@@ -138,6 +140,7 @@ export function DashboardPage() {
           (a, b) =>
             a.date.localeCompare(b.date) ||
             formatTime(a.start).localeCompare(formatTime(b.start)) ||
+            effectiveEndDate(a).localeCompare(effectiveEndDate(b)) ||
             formatTime(a.end).localeCompare(formatTime(b.end)) ||
             a.id.localeCompare(b.id),
         ),
@@ -260,9 +263,7 @@ export function DashboardPage() {
               <StatusChip status={focusSlot.status} />
             </div>
             <div className="focus-card__meta">
-              <span className="focus-card__time">
-                {formatTime(focusSlot.start)}–{formatTime(focusSlot.end)}
-              </span>
+              <span className="focus-card__time">{formatSlotTime(focusSlot)}</span>
               <span className="focus-card__count">
                 {focusSlot.activities.length}{' '}
                 {focusSlot.activities.length === 1 ? 'activity' : 'activities'}

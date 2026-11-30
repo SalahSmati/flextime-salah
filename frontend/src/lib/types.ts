@@ -41,8 +41,11 @@ export type SlotSummary = {
   ownerId: string
   /** Display name supplied by the API; always first_name + last_name only. */
   ownerName?: string
+  /** Start date key (YYYY-MM-DD). End dates may differ for overnight slots. */
   date: string
   start: string
+  /** End date key (YYYY-MM-DD); legacy slots fall back to `date`. */
+  endDate: string
   end: string
   status: Status
   activities: Activity[]
@@ -55,6 +58,8 @@ export type CalendarSummary = {
   shareUrl?: string
   accessId?: string
   archivedByVisitor?: boolean
+  /** True for the synthesized self-calendar entry returned by the accessible API. */
+  isSelf?: boolean
 }
 
 export type MyCalendar = {
@@ -71,6 +76,8 @@ export type SharedCalendar = {
 export type SlotInput = {
   date: string
   start: string
+  /** Defaults to `date` for same-day slots. */
+  endDate: string
   end: string
 }
 

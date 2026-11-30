@@ -124,11 +124,12 @@ class AuthVerifyView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        token = (request.data or {}).get("token")
-        if not token:
+        data = request.data if isinstance(request.data, dict) else {}
+        token = data.get("token")
+        if not isinstance(token, str) or not token.strip():
             return Response({"code": "validation_error", "detail": "Token required."}, status=400)
         try:
-            user = consume_sign_in_token(token)
+            user = consume_sign_in_token(token.strip())
         except ValueError:
             return Response({"code": "unauthorized", "detail": "Invalid or expired token."}, status=401)
         login(request, user)

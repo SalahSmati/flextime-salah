@@ -2,9 +2,17 @@ import { useState } from 'react'
 import { categories } from '../lib/categories'
 import type { DashboardActions } from '../lib/dashboard-queries'
 import { useInterestedUsers } from '../lib/dashboard-queries'
-import { formatTime, todayKey } from '../lib/date-format'
-import type { Activity, ActivityAction, ActivityInput, NamedUser, SlotSummary } from '../lib/types'
+import { formatSlotTime, slotTimeError, todayKey } from '../lib/date-format'
+import type {
+  Activity,
+  ActivityAction,
+  ActivityInput,
+  NamedUser,
+  SlotInput,
+  SlotSummary,
+} from '../lib/types'
 import { Icon } from './Icon'
+import { SlotFields } from './slot-fields'
 import {
   AvatarStack,
   Button,
@@ -15,31 +23,39 @@ import {
   StatusChip,
 } from './ui'
 
-const endError = 'End time needs to be after the start time.'
-
 export type SlotDialogProps = {
   title: string
-  initial?: { date: string; start: string; end: string }
+  initial?: SlotInput
   onClose: () => void
-  onSubmit: (input: { date: string; start: string; end: string }) => Promise<boolean>
+  onSubmit: (input: SlotInput) => Promise<boolean>
 }
 
 export function SlotDialog({ title, initial, onClose, onSubmit }: SlotDialogProps) {
   const [date, setDate] = useState(initial?.date ?? todayKey())
-  const [start, setStart] = useState(formatTime(initial?.start ?? '09:00'))
-  const [end, setEnd] = useState(formatTime(initial?.end ?? '10:00'))
+  const [endDate, setEndDate] = useState(initial?.endDate ?? initial?.date ?? todayKey())
+  const [start, setStart] = useState(initial?.start ?? '09:00')
+  const [end, setEnd] = useState(initial?.end ?? '10:00')
   const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
+  const value = { date, endDate, start, end }
 
-  const invalid = Boolean(start && end && end <= start)
-  const showError = invalid && (submitted || Boolean(start && end))
+  const change = (next: SlotInput) => {
+    if (next.date !== date) {
+      setDate(next.date)
+      setEndDate((current) => (!current || current === date ? next.date : current))
+    } else {
+      setEndDate(next.endDate)
+    }
+    setStart(next.start)
+    setEnd(next.end)
+  }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSubmitted(true)
-    if (!date || !start || !end || invalid || busy) return
+    if (slotTimeError(value) || busy) return
     setBusy(true)
-    const saved = await onSubmit({ date, start, end })
+    const saved = await onSubmit(value)
     setBusy(false)
     if (saved) onClose()
   }
@@ -47,37 +63,12 @@ export function SlotDialog({ title, initial, onClose, onSubmit }: SlotDialogProp
   return (
     <Modal title={title} close={onClose}>
       <form onSubmit={(event) => void submit(event)} className="form-stack" noValidate>
-        <label className="field">
-          <span className="field__label">Date</span>
-          <input type="date" required value={date} onChange={(event) => setDate(event.target.value)} className={inputClass} />
-        </label>
-        <div className="field-row">
-          <label className="field">
-            <span className="field__label">From</span>
-            <input type="time" required value={start} onChange={(event) => setStart(event.target.value)} className={inputClass} />
-          </label>
-          <label className="field">
-            <span className="field__label">Until</span>
-            <input
-              type="time"
-              required
-              value={end}
-              aria-invalid={showError}
-              onChange={(event) => setEnd(event.target.value)}
-              className={inputClass}
-            />
-          </label>
-        </div>
-        {showError && (
-          <p role="alert" className="field__error">
-            {endError}
-          </p>
-        )}
+        <SlotFields value={value} onChange={change} submitted={submitted} />
         <div className="dialog-actions">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || !date || !start || !end}>
+          <Button type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save slot'}
           </Button>
         </div>
@@ -368,7 +359,7 @@ export function SlotDetail({ slot, actions }: SlotDetailProps) {
   return (
     <div className="slot-detail">
       <div className="slot-detail__head">
-        <div className="slot-detail__time">{slot.start.slice(0, 5)}–{slot.end.slice(0, 5)}</div>
+        <div className="slot-detail__time">{formatSlotTime(slot)}</div>
         <StatusChip status={slot.status} />
       </div>
 

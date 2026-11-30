@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type { DashboardActions } from '../lib/dashboard-queries'
 import { categories, getCategory } from '../lib/categories'
-import { formatTime, getDateParts, type SlotGroup } from '../lib/date-format'
+import {
+  formatSlotTime,
+  formatWeekRange,
+  getDateParts,
+  effectiveEndDate,
+  slotDayBadge,
+  slotDurationLabel,
+  slotTimeError,
+  type SlotGroup,
+} from '../lib/date-format'
 import type { Activity, ActivityAction, ActivityInput, NamedUser, SlotInput, SlotSummary, Visitor } from '../lib/types'
 import { SlotDialog, InterestedPeople } from './dashboard-parts'
 import { Icon } from './Icon'
+import { SlotFields } from './slot-fields'
 import {
   Avatar,
   AvatarStack,
@@ -15,20 +25,6 @@ import {
   StatusChip,
   inputClass,
 } from './ui'
-
-const endError = 'End time needs to be after the start time.'
-
-/** Wall-clock duration label, derived only from API time strings. */
-function slotDuration(start: string, end: string): string {
-  const minutes = (value: string) => {
-    const [hours = '0', mins = '0'] = value.split(':')
-    return Number(hours) * 60 + Number(mins)
-  }
-  const total = Math.max(0, minutes(end) - minutes(start))
-  const hours = total / 60
-  const label = Number.isInteger(hours) ? String(hours) : hours.toFixed(1)
-  return `${label} ${hours === 1 ? 'hour' : 'hours'}`
-}
 
 export type CalendarView = 'List' | 'Week'
 
@@ -63,27 +59,80 @@ export function WeekStrip({
   hasSlot,
   onSelect,
   onClear,
+  onPreviousWeek,
+  onNextWeek,
+  onThisWeek,
 }: {
   days: string[]
   selectedDate: string | null
   hasSlot: (date: string) => boolean
   onSelect: (date: string) => void
   onClear: () => void
+  onPreviousWeek?: () => void
+  onNextWeek?: () => void
+  onThisWeek?: () => void
 }) {
-  const month = days[0]
-    ? new Date(`${days[0]}T00:00:00`).toLocaleDateString('en-US', {
-        month: 'long',
-        year: 'numeric',
-      })
-    : ''
+  const first = days[0] ? getDateParts(days[0]) : undefined
+  const last = days.length ? getDateParts(days[days.length - 1]) : undefined
+  const rangeLabel = formatWeekRange(days)
+  const fullRangeLabel =
+    first?.year && last?.year
+      ? `Week of ${first.month} ${first.day}, ${first.year} to ${last.month} ${last.day}, ${last.year}`
+      : undefined
+  const years = Array.from(
+    new Set([first?.year, last?.year].filter((year): year is string => Boolean(year))),
+  )
 
   return (
-    <section className="week-strip" aria-label="This week">
+    <section className="week-strip" aria-label="Week picker">
       <div className="week-strip__head">
-        <span className="week-strip__label">{month}</span>
-        <button type="button" className="week-strip__clear" onClick={onClear}>
-          {selectedDate ? 'Show all dates' : 'This week'}
-        </button>
+        <span className="week-strip__heading">
+          <span className="week-strip__label" aria-label={fullRangeLabel}>
+            {rangeLabel || 'No dates'}
+          </span>
+          <span className="week-strip__years">
+            {years.map((year, index) => (
+              <Fragment key={year}>
+                {index > 0 && (
+                  <span className="week-strip__year-separator" aria-hidden="true">
+                    –
+                  </span>
+                )}
+                <span className="week-strip__year">{year}</span>
+              </Fragment>
+            ))}
+          </span>
+        </span>
+        <div className="week-strip__actions">
+          {(onPreviousWeek || onNextWeek || onThisWeek) && (
+            <div className="week-strip__nav" role="group" aria-label="Week navigation">
+              <button
+                type="button"
+                className="week-strip__nav-button"
+                aria-label="Previous week"
+                onClick={onPreviousWeek}
+              >
+                <Icon name="back" size={15} />
+              </button>
+              <button type="button" className="week-strip__today" onClick={onThisWeek}>
+                This week
+              </button>
+              <button
+                type="button"
+                className="week-strip__nav-button"
+                aria-label="Next week"
+                onClick={onNextWeek}
+              >
+                <Icon name="arrow" size={15} />
+              </button>
+            </div>
+          )}
+          {selectedDate && (
+            <button type="button" className="week-strip__clear" onClick={onClear}>
+              Show all dates
+            </button>
+          )}
+        </div>
       </div>
       <div className="week-strip__days">
         {days.map((day) => {
@@ -116,11 +165,13 @@ export function SlotGroupList({
   selectedId,
   onSelect,
   showOwner = false,
+  ownerLabel,
 }: {
   groups: SlotGroup[]
   selectedId: string | null
   onSelect: (slot: SlotSummary) => void
   showOwner?: boolean
+  ownerLabel?: (slot: SlotSummary) => string
 }) {
   return (
     <div className="slot-groups">
@@ -144,6 +195,8 @@ export function SlotGroupList({
                   (total, activity) => total + activity.interestedCount,
                   0,
                 )
+                const badge = slotDayBadge(slot)
+                const owner = showOwner ? (ownerLabel?.(slot) ?? slot.ownerName) : undefined
                 return (
                   <button
                     key={slot.id}
@@ -152,12 +205,9 @@ export function SlotGroupList({
                     aria-pressed={selectedId === slot.id}
                     onClick={() => onSelect(slot)}
                   >
-                    <span className="slot-row__time">
-                      {formatTime(slot.start)}–{formatTime(slot.end)}
-                    </span>
-                    {showOwner && slot.ownerName ? (
-                      <span className="slot-row__owner u-truncate">{slot.ownerName}</span>
-                    ) : null}
+                    <span className="slot-row__time">{formatSlotTime(slot)}</span>
+                    {badge && <span className="slot-row__badge">{badge}</span>}
+                    {owner ? <span className="slot-row__owner u-truncate">{owner}</span> : null}
                     <StatusChip status={slot.status} />
                     <span className="slot-row__meta">
                       {slot.activities.length}{' '}
@@ -180,41 +230,61 @@ export function WeekGrid({
   days,
   slots,
   selectedId,
+  selectedDate,
   onSelect,
+  showOwner = false,
+  ownerLabel,
 }: {
   days: string[]
   slots: SlotSummary[]
   selectedId: string | null
+  selectedDate?: string | null
   onSelect: (slot: SlotSummary) => void
+  showOwner?: boolean
+  ownerLabel?: (slot: SlotSummary) => string
 }) {
   return (
-    <div className="week-grid-scroll">
+    <div className="week-grid-scroll" role="group" aria-label="Week slots">
       <div className="week-grid">
         {days.map((day) => {
           const parts = getDateParts(day)
           const daySlots = slots.filter((slot) => slot.date === day)
           return (
-            <section className="week-grid__day" key={day} aria-label={parts.longDate}>
+            <section
+              className={`week-grid__day${selectedDate === day ? ' is-selected' : ''}`}
+              key={day}
+              aria-label={parts.longDate}
+            >
               <p className="week-grid__label">
                 {parts.weekday} {parts.day}
               </p>
               <div className="week-grid__slots">
-                {daySlots.map((slot) => {
-                  const category = getCategory(slot.activities[0]?.category ?? 'other')
-                  return (
-                    <button
-                      key={slot.id}
-                      type="button"
-                      className={`week-grid__slot${selectedId === slot.id ? ' is-selected' : ''}`}
-                      aria-pressed={selectedId === slot.id}
-                      onClick={() => onSelect(slot)}
-                    >
-                      <span className="week-grid__time">{formatTime(slot.start)}</span>
-                      <span className="week-grid__time">{formatTime(slot.end)}</span>
-                      <Icon name={category.icon} size={17} />
-                    </button>
-                  )
-                })}
+                {daySlots.length === 0 ? (
+                  <p className="week-grid__empty">No slots</p>
+                ) : (
+                  daySlots.map((slot) => {
+                    const category = getCategory(slot.activities[0]?.category ?? 'other')
+                    const badge = slotDayBadge(slot)
+                    const owner = showOwner ? (ownerLabel?.(slot) ?? slot.ownerName) : undefined
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        className={`week-grid__slot${selectedId === slot.id ? ' is-selected' : ''}`}
+                        aria-label={formatSlotTime(slot)}
+                        aria-pressed={selectedId === slot.id}
+                        onClick={() => onSelect(slot)}
+                      >
+                        <span className="week-grid__time">{formatSlotTime(slot)}</span>
+                        {badge && <span className="week-grid__badge">{badge}</span>}
+                        {owner ? (
+                          <span className="week-grid__owner u-truncate">{owner}</span>
+                        ) : null}
+                        <Icon name={category.icon} size={17} />
+                      </button>
+                    )
+                  })
+                )}
               </div>
             </section>
           )
@@ -238,16 +308,32 @@ export function SlotModal({
   onSubmit: (input: SlotInput) => Promise<boolean>
 }) {
   const [date, setDate] = useState(initial?.date ?? '')
+  const [endDate, setEndDate] = useState(initial?.endDate ?? initial?.date ?? '')
   const [start, setStart] = useState(initial?.start ?? '')
   const [end, setEnd] = useState(initial?.end ?? '')
+  const [submitted, setSubmitted] = useState(false)
   const [busy, setBusy] = useState(false)
-  const invalid = Boolean(start && end && end <= start)
+  const value = { date, endDate, start, end }
+
+  const change = (next: SlotInput) => {
+    if (next.date !== date) {
+      setDate(next.date)
+      // Keep the common same-day default in step with the start date until the user
+      // deliberately chooses a different end date.
+      setEndDate((current) => (!current || current === date ? next.date : current))
+    } else {
+      setEndDate(next.endDate)
+    }
+    setStart(next.start)
+    setEnd(next.end)
+  }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!date || !start || !end || invalid || busy) return
+    setSubmitted(true)
+    if (slotTimeError(value) || busy) return
     setBusy(true)
-    const saved = await onSubmit({ date, start, end })
+    const saved = await onSubmit(value)
     setBusy(false)
     if (saved) onClose()
   }
@@ -255,50 +341,12 @@ export function SlotModal({
   return (
     <Modal title={title} close={onClose}>
       <form onSubmit={(event) => void submit(event)} className="form-stack" noValidate>
-        <label className="field">
-          <span className="field__label">Date</span>
-          <input
-            type="date"
-            required
-            min={minDate}
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className={inputClass}
-          />
-        </label>
-        <div className="field-row">
-          <label className="field">
-            <span className="field__label">From</span>
-            <input
-              type="time"
-              required
-              value={start}
-              onChange={(event) => setStart(event.target.value)}
-              className={inputClass}
-            />
-          </label>
-          <label className="field">
-            <span className="field__label">Until</span>
-            <input
-              type="time"
-              required
-              value={end}
-              aria-invalid={invalid}
-              onChange={(event) => setEnd(event.target.value)}
-              className={inputClass}
-            />
-          </label>
-        </div>
-        {invalid && (
-          <p role="alert" className="field__error">
-            {endError}
-          </p>
-        )}
+        <SlotFields value={value} onChange={change} minDate={minDate} submitted={submitted} />
         <div className="dialog-actions">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || !date || !start || !end}>
+          <Button type="submit" disabled={busy}>
             {busy ? 'Creating…' : 'Create slot'}
           </Button>
         </div>
@@ -581,6 +629,8 @@ export function DetailPanel({
   const [addActivityOpen, setAddActivityOpen] = useState(false)
 
   const editable = !readOnly && slot?.status === 'Open'
+  const badge = slot ? slotDayBadge(slot) : null
+  const endDate = slot ? effectiveEndDate(slot) : null
 
   const cancelSlot = async () => {
     if (!slot) return
@@ -609,12 +659,14 @@ export function DetailPanel({
       ) : (
         <div className="slot-detail">
           <div className="slot-detail__head">
-            <span className="slot-detail__time">
-              {formatTime(slot.start)}–{formatTime(slot.end)}
-            </span>
+            <span className="slot-detail__time">{formatSlotTime(slot)}</span>
+            {badge && <span className="slot-detail__badge">{badge}</span>}
             <StatusChip status={slot.status} />
           </div>
-          <p className="detail-panel__date">{getDateParts(slot.date).longDate}</p>
+          <p className="detail-panel__date">
+            {getDateParts(slot.date).longDate}
+            {endDate && endDate !== slot.date ? ` → ${getDateParts(endDate).longDate}` : ''}
+          </p>
 
           {overview ? (
             <>
@@ -631,7 +683,7 @@ export function DetailPanel({
               </div>
               <p className="detail-hours">
                 <Icon name="clock" size={14} />
-                {formatTime(slot.start)}–{formatTime(slot.end)} · {slotDuration(slot.start, slot.end)}
+                {formatSlotTime(slot)} · {slotDurationLabel(slot)}
               </p>
             </>
           ) : null}

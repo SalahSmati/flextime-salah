@@ -7,14 +7,15 @@ import { verifySignInToken } from '../lib/api'
 
 export function VerifyLinkPage() {
   const [params] = useSearchParams()
-  const token = params.get('token')
+  const token = params.get('token')?.trim() ?? ''
+  const missingToken = token.length === 0
   const navigate = useNavigate()
   const { refresh } = useAuth()
   const [failed, setFailed] = useState(false)
   const started = useRef(false)
 
   useEffect(() => {
-    if (!token || started.current) return
+    if (missingToken || failed || started.current) return
     started.current = true
     void (async () => {
       try {
@@ -25,21 +26,23 @@ export function VerifyLinkPage() {
         setFailed(true)
       }
     })()
-  }, [token, refresh, navigate])
+  }, [token, missingToken, failed, refresh, navigate])
 
   return (
     <div className="auth-page">
       <div className="auth-card auth-card--center">
         <Logo />
         <div className="auth-card__panel">
-          {failed ? (
+          {missingToken || failed ? (
             <>
               <div className="auth-card__icon">
                 <Icon name="clock" size={25} />
               </div>
-              <h1 className="auth-card__title">Sign-in link expired</h1>
+              <h1 className="auth-card__title">Sign-in link is invalid</h1>
               <p className="auth-card__copy">
-                This sign-in link has expired or has already been used.
+                {missingToken
+                  ? 'This link is missing its sign-in token. Request a new link to continue.'
+                  : 'This sign-in link has expired or has already been used.'}
               </p>
               <Button className="button--full" onClick={() => navigate('/signin', { replace: true })}>
                 Request a new link

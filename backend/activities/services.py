@@ -189,7 +189,7 @@ def add_interest(*, user, activity_id: int) -> tuple[Interest, bool]:
         raise exceptions.NotFound("Not found.") from exc
 
     if activity.slot.owner_id == user.id:
-        raise ConflictError("You cannot express interest in your own activity.")
+        raise ConflictError("You are the owner.")
 
     # Must be able to see slot/activity through normal visibility rules.
     slot = get_visible_slot_for_viewer(pk=activity.slot_id, viewer=user)
@@ -207,6 +207,10 @@ def remove_interest(*, user, activity_id: int) -> None:
         activity = ActivitySuggestion.objects.select_related("slot").get(pk=activity_id)
     except ActivitySuggestion.DoesNotExist as exc:
         raise exceptions.NotFound("Not found.") from exc
+
+    # Owners never join their own activities; keep direct calls consistent with add_interest.
+    if activity.slot.owner_id == user.id:
+        raise ConflictError("You are the owner.")
 
     # Allow removal if interest exists, even for closed activity (spec: can still remove interest).
     deleted, _ = Interest.objects.filter(user=user, activity=activity).delete()

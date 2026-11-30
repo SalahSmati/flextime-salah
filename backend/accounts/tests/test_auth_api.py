@@ -58,9 +58,64 @@ def test_verify_and_me_and_signout(api_client, settings):
 
 
 @pytest.mark.django_db
+def test_replaying_session_cookie_used_before_signout_returns_401(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    api_client.post(
+        "/api/v1/auth/sign-up",
+        {"email": "replay@example.com", "first_name": "R", "last_name": "U"},
+        format="json",
+    )
+    token = mail.outbox[0].body.split("token=")[1].split()[0].strip()
+    resp = api_client.post("/api/v1/auth/verify", {"token": token}, format="json")
+    assert resp.status_code == 200
+    assert api_client.get("/api/v1/auth/me").status_code == 200
+
+    signed_out_cookie = api_client.cookies["sessionid"].value
+    assert api_client.post("/api/v1/auth/sign-out").status_code == 204
+
+    replay_client = APIClient()
+    replay_client.cookies["sessionid"] = signed_out_cookie
+    assert replay_client.get("/api/v1/auth/me").status_code == 401
+
+
+@pytest.mark.django_db
 def test_verify_invalid_token(api_client):
     resp = api_client.post("/api/v1/auth/verify", {"token": "bad"}, format="json")
     assert resp.status_code == 401
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"token": ""},
+        {"token": "   "},
+        {"token": None},
+        {"token": 123},
+        ["token"],
+    ],
+)
+def test_verify_rejects_missing_or_empty_token(api_client, payload):
+    resp = api_client.post("/api/v1/auth/verify", payload, format="json")
+    assert resp.status_code == 400
+    assert resp.json() == {"code": "validation_error", "detail": "Token required."}
+    assert api_client.get("/api/v1/auth/me").status_code == 401
+
+
+@pytest.mark.django_db
+def test_verify_accepts_token_with_surrounding_whitespace(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    api_client.post(
+        "/api/v1/auth/sign-up",
+        {"email": "spaces@example.com", "first_name": "S", "last_name": "U"},
+        format="json",
+    )
+    token = mail.outbox[0].body.split("token=")[1].split()[0].strip()
+
+    resp = api_client.post("/api/v1/auth/verify", {"token": f"  {token}  "}, format="json")
+    assert resp.status_code == 200
+    assert api_client.get("/api/v1/auth/me").status_code == 200
 
 
 @pytest.mark.django_db
