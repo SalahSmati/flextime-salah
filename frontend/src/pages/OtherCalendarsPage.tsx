@@ -144,6 +144,14 @@ export function OtherCalendarsPage() {
       }),
     [calendars, archiveOverrides],
   )
+
+  const peopleCalendars = useMemo(
+    () =>
+      visibleCalendars.filter(
+        (calendar) => !(calendar.isSelf || (user && calendar.owner.id === user.id)),
+      ),
+    [visibleCalendars, user],
+  )
   const archivedCalendars = useMemo(
     () =>
       calendars.filter((calendar) => {
@@ -396,12 +404,11 @@ export function OtherCalendarsPage() {
         </div>
       ) : (
         <>
-          {visibleCalendars.length > 0 && (
+          {peopleCalendars.length > 0 && (
             <section className="othercalendars-people" aria-label="Shared calendars">
               <div className="calendar-grid calendar-grid--people">
-              {visibleCalendars.map((calendar) => {
+              {peopleCalendars.map((calendar) => {
                 const accessId = calendar.accessId ?? calendar.id
-                const isSelf = Boolean(calendar.isSelf || (user && calendar.owner.id === user.id))
                 const name = calendarLabel(calendar, user?.id)
                 const headingId = `othercalendar-owner-${calendar.id}`
                 const selectedCard = filterOwner === calendar.owner.id
@@ -427,17 +434,15 @@ export function OtherCalendarsPage() {
                         <span className="calendar-card__copy">{slotLabel(calendar.slotCount)}</span>
                       </span>
                     </button>
-                    {!isSelf && (
-                      <Button
-                        variant="ghost"
-                        className="calendar-card__archive button--compact"
-                        disabled={busyArchiveIds.has(accessId)}
-                        onClick={() => void archive(calendar)}
-                      >
-                        <Icon name="archive" size={15} />
-                        Archive calendar
-                      </Button>
-                    )}
+                    <Button
+                      variant="ghost"
+                      className="calendar-card__archive button--compact"
+                      disabled={busyArchiveIds.has(accessId)}
+                      onClick={() => void archive(calendar)}
+                    >
+                      <Icon name="archive" size={15} />
+                      Archive calendar
+                    </Button>
                   </article>
                 )
               })}

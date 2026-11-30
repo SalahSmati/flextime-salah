@@ -243,7 +243,7 @@ describe('OtherCalendarsPage', () => {
     expect(within(row).getByText('Jordan Blake')).toBeInTheDocument()
   })
 
-  it('labels the current user calendar as You and hides its archive action', () => {
+  it('hides the current user calendar card but keeps the You owner option', () => {
     const self = calendar({
       id: 'cal-me',
       accessId: undefined,
@@ -256,13 +256,9 @@ describe('OtherCalendarsPage', () => {
       slots: [slot({ ownerId: 'me', ownerName: 'Me User' })],
     })
 
-    const selfButton = ownerCards().getByRole('button', { name: /You/ })
-    expect(selfButton).toBeInTheDocument()
+    expect(ownerCards().queryByRole('button', { name: /You/ })).not.toBeInTheDocument()
     expect(ownerCards().queryByText('Me User')).not.toBeInTheDocument()
     expect(ownerCards().getByRole('button', { name: /Sam Rivera/ })).toBeInTheDocument()
-
-    const selfCard = selfButton.closest('article') as HTMLElement
-    expect(within(selfCard).queryByRole('button', { name: /Archive calendar/ })).toBeNull()
 
     const ownerSelect = filterSelect('Owner')
     expect(within(ownerSelect).getByRole('option', { name: 'You' })).toBeInTheDocument()
