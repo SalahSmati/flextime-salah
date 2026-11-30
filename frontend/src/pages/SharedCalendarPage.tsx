@@ -4,11 +4,12 @@ import { useAuth } from '../auth/use-auth'
 import { Icon } from '../components/Icon'
 import { Avatar, Button, Logo } from '../components/ui'
 import { getSharedCalendar } from '../lib/api'
-import type { Person } from '../lib/types'
+import { calendarSharePath, otherCalendarsPath } from '../lib/calendar-link'
+import type { SharedCalendar } from '../lib/types'
 
 type State =
   | { status: 'loading' }
-  | { status: 'ready'; owner: Person }
+  | { status: 'ready'; calendar: SharedCalendar }
   | { status: 'notfound' }
   | { status: 'error' }
 
@@ -28,7 +29,7 @@ export function SharedCalendarPage() {
     getSharedCalendar(token)
       .then((calendar) => {
         if (!active) return
-        setState(calendar ? { status: 'ready', owner: calendar.owner } : { status: 'notfound' })
+        setState(calendar ? { status: 'ready', calendar } : { status: 'notfound' })
       })
       .catch(() => {
         if (active) setState({ status: 'error' })
@@ -37,6 +38,13 @@ export function SharedCalendarPage() {
       active = false
     }
   }, [token, revision])
+
+  const shareSlug = state.status === 'ready' ? state.calendar.shareSlug : undefined
+  useEffect(() => {
+    if (shareSlug && token && token !== shareSlug) {
+      navigate(calendarSharePath(shareSlug), { replace: true })
+    }
+  }, [shareSlug, token, navigate])
 
   if (state.status === 'notfound') {
     return (
@@ -86,7 +94,8 @@ export function SharedCalendarPage() {
     )
   }
 
-  const firstName = state.owner.name.split(' ')[0]
+  const owner = state.calendar.owner
+  const firstName = owner.name.split(' ')[0]
   const signedIn = authStatus === 'authenticated' && Boolean(user)
 
   return (
@@ -96,7 +105,7 @@ export function SharedCalendarPage() {
           <Logo />
         </div>
         <div className="auth-card__avatar">
-          <Avatar name={state.owner.name} seed={state.owner.id} size="large" />
+          <Avatar name={owner.name} seed={owner.id} size="large" />
         </div>
         <h1 className="auth-card__title">Shared calendar</h1>
         <p className="auth-card__copy">
@@ -107,7 +116,7 @@ export function SharedCalendarPage() {
         <Button
           className="button--full"
           onClick={() => {
-            if (signedIn) navigate('/calendars')
+            if (signedIn) navigate(otherCalendarsPath(owner.id))
             else navigate('/signin', { state: { from: location.pathname } })
           }}
         >

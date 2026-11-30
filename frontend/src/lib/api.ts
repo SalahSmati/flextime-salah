@@ -1,3 +1,4 @@
+import { calendarShareUrl, calendarSlugFromName } from './calendar-link'
 import type {
   Activity,
   ActivityAction,
@@ -288,7 +289,11 @@ export async function getSharedCalendar(token: string): Promise<SharedCalendar |
   }
   const raw = await readJson<unknown>(response, 'That calendar could not be loaded.')
   const record = requireRecord(raw, 'calendar')
-  return { owner: readPerson(record.owner) }
+  return {
+    owner: readPerson(record.owner),
+    shareSlug: readString(record.share_slug ?? record.shareSlug),
+    shareToken: readString(record.share_token ?? record.shareToken),
+  }
 }
 
 export async function getAccessibleCalendars(): Promise<CalendarSummary[]> {
@@ -298,11 +303,20 @@ export async function getAccessibleCalendars(): Promise<CalendarSummary[]> {
   return raw.map((entry): CalendarSummary => {
     const record = requireRecord(entry, 'calendar')
     const creator = record.creator ?? record.owner
+    const owner = readPerson(creator)
+    const shareSlug = readString(record.share_slug ?? record.shareSlug)
+    const shareToken = readString(record.share_token ?? record.shareToken)
     return {
       id: readRequiredId(record.calendar_id ?? record.id, 'calendar'),
-      owner: readPerson(creator),
+      owner,
       slotCount: readCount(record.slot_count ?? record.slotCount ?? 0, 'calendar'),
-      shareUrl: readString(record.share_url ?? record.shareUrl) ?? (readString(record.share_token) ? `${window.location.origin}/calendar/${readString(record.share_token)}` : undefined),
+      shareUrl:
+        readString(record.share_url ?? record.shareUrl) ??
+        (shareSlug
+          ? calendarShareUrl(shareSlug)
+          : shareToken
+            ? calendarShareUrl(calendarSlugFromName(owner.name, shareToken))
+            : undefined),
       accessId: readId(record.access_id ?? record.accessId ?? record.id),
       archivedByVisitor:
         typeof record.archived_by_visitor === 'boolean'
@@ -323,9 +337,18 @@ export async function getMyCalendar(): Promise<MyCalendar> {
   if (!Array.isArray(accessesRaw)) {
     throw new ApiError('The API returned an invalid visitor list.')
   }
+  const owner = readPerson(cal.owner)
+  const shareSlug = readString(cal.share_slug ?? cal.shareSlug)
+  const shareToken = readString(cal.share_token ?? cal.shareToken)
 
   return {
-    shareUrl: readString(cal.share_url ?? cal.shareUrl) ?? (readString(cal.share_token) ? `${window.location.origin}/calendar/${readString(cal.share_token)}` : undefined),
+    shareUrl:
+      readString(cal.share_url ?? cal.shareUrl) ??
+      (shareSlug
+        ? calendarShareUrl(shareSlug)
+        : shareToken
+          ? calendarShareUrl(calendarSlugFromName(owner.name, shareToken))
+          : undefined),
     visitors: accessesRaw.map(readVisitor),
   }
 }

@@ -30,6 +30,15 @@ export function RootRedirect() {
   )
 }
 
+/** Keeps /signin for guests only; signed-in users go straight to their dashboard. */
+export function GuestOnly() {
+  const { status } = useAuth()
+
+  if (status === 'loading') return <AuthLoading />
+  if (status === 'authenticated') return <Navigate to="/dashboard" replace />
+  return <Outlet />
+}
+
 export function RequireAuth() {
   const { status, user, refresh } = useAuth()
   const location = useLocation()

@@ -10,7 +10,6 @@ export type NavLabel = NavItem['label']
 export function navLabelForPath(pathname: string): NavLabel | null {
   const aliases: Record<string, string> = {
     '/mycalendar': '/my-calendar',
-    '/calendars': '/othercalendars',
   }
   const canonicalPath = aliases[pathname] ?? pathname
   const item = navItems.find(

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   archive: vi.fn(),
   addInterest: vi.fn(),
   removeInterest: vi.fn(),
+  search: '',
   actions: {
     createSlot: vi.fn(),
     editSlot: vi.fn(),
@@ -24,10 +25,20 @@ const state = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('react-router-dom', () => ({
-  useOutletContext: () => ({ showToast: state.showToast, openNewSlot: vi.fn() }),
-  useNavigate: () => state.navigate,
-}))
+vi.mock('react-router-dom', async () => {
+  const { useState } = await import('react')
+  return {
+    useOutletContext: () => ({ showToast: state.showToast, openNewSlot: vi.fn() }),
+    useNavigate: () => state.navigate,
+    useSearchParams: () => {
+      const [search, setSearch] = useState(state.search)
+      return [
+        new URLSearchParams(search),
+        (params: URLSearchParams) => setSearch(params.toString()),
+      ]
+    },
+  }
+})
 
 vi.mock('../lib/use-api-list', () => ({
   useApiList: () => state.listResult(),
@@ -102,6 +113,7 @@ function renderPage({
   calendarsError = false,
   slotsPending = false,
   slotsError = false,
+  search = '',
 }: {
   calendars?: CalendarSummary[]
   slots?: SlotSummary[]
@@ -109,7 +121,9 @@ function renderPage({
   calendarsError?: boolean
   slotsPending?: boolean
   slotsError?: boolean
+  search?: string
 } = {}) {
+  state.search = search
   state.listResult.mockReturnValue({
     items: calendarList,
     loading: calendarsLoading,
@@ -164,6 +178,26 @@ describe('OtherCalendarsPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Sam Rivera')).toBeInTheDocument()
     expect(screen.getByText('3 upcoming slots')).toBeInTheDocument()
+  })
+
+  it('selects the calendar owner supplied by a shared link', () => {
+    const other = calendar({ id: 'cal-2', accessId: 'access-2', owner: { id: 'owner-2', name: 'Lee Chen' } })
+    renderPage({
+      calendars: [calendar(), other],
+      slots: [
+        slot({ id: 'slot-sam', ownerId: 'owner-1', start: '09:00', end: '10:00' }),
+        slot({ id: 'slot-lee', ownerId: 'owner-2', start: '13:00', end: '14:00' }),
+      ],
+      search: 'owner=owner-2',
+    })
+
+    expect(screen.getByRole('button', { name: /Lee Chen/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /Sam Rivera/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    expect(screen.getByText('13:00–14:00')).toBeInTheDocument()
+    expect(screen.queryByText('09:00–10:00')).not.toBeInTheDocument()
   })
 
   it('shows the API-provided owner name on slot rows', () => {

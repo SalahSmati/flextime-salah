@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   DetailPanel,
   MobileSheet,
@@ -14,6 +14,7 @@ import {
 import { Icon } from '../components/Icon'
 import { Avatar, Button, ConfirmDialog } from '../components/ui'
 import { addInterest, archiveAccessibleCalendar, getAccessibleCalendars, removeInterest } from '../lib/api'
+import { calendarSharePath } from '../lib/calendar-link'
 import { useDashboardActions, useSlots } from '../lib/dashboard-queries'
 import {
   formatTime,
@@ -45,7 +46,7 @@ function fullName(calendar: CalendarSummary): string {
   return calendar.owner.name.trim()
 }
 
-/** Accepts a raw token or any link whose last non-empty path segment is the token. */
+/** Accepts a raw token or any link whose last non-empty path segment is the token/slug. */
 function tokenFromLink(value: string): string | null {
   const trimmed = value.trim()
   if (!trimmed) return null
@@ -64,11 +65,20 @@ function tokenFromLink(value: string): string | null {
 export function OtherCalendarsPage() {
   const { showToast } = useOutletContext<AppShellOutletContext>()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const actions = useDashboardActions(showToast)
   const { items: calendars, loading, error, reload } = useApiList(getAccessibleCalendars)
   const slotsQuery = useSlots('visible')
 
-  const [filterOwner, setFilterOwner] = useState<string>('all')
+  // The selected owner lives in the URL so shared links can deep-link into a calendar.
+  const ownerFromLink = searchParams.get('owner')
+  const filterOwner = ownerFromLink ?? 'all'
+  const selectOwner = (ownerId: string | null) => {
+    const next = new URLSearchParams(searchParams)
+    if (ownerId) next.set('owner', ownerId)
+    else next.delete('owner')
+    setSearchParams(next, { replace: true })
+  }
   const [filterDate, setFilterDate] = useState<string | null>(null)
   const [view, setView] = useState<CalendarView>('List')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -152,7 +162,7 @@ export function OtherCalendarsPage() {
     try {
       await archiveAccessibleCalendar(accessId, true)
       setArchivedIds((current) => new Set(current).add(accessId))
-      if (filterOwner === calendar.owner.id) setFilterOwner('all')
+      if (filterOwner === calendar.owner.id) selectOwner(null)
       showToast(archivedToast, () => {
         void archiveAccessibleCalendar(accessId, false)
           .then(() => {
@@ -185,7 +195,7 @@ export function OtherCalendarsPage() {
       return
     }
     setLinkError(false)
-    navigate(`/calendar/${encodeURIComponent(token)}`)
+    navigate(calendarSharePath(token))
   }
 
   return (
@@ -259,9 +269,7 @@ export function OtherCalendarsPage() {
                       className="calendar-card__select"
                       aria-pressed={selectedCard}
                       onClick={() =>
-                        setFilterOwner((current) =>
-                          current === calendar.owner.id ? 'all' : calendar.owner.id,
-                        )
+                        selectOwner(filterOwner === calendar.owner.id ? null : calendar.owner.id)
                       }
                     >
                       <Avatar name={name} seed={calendar.owner.id} />

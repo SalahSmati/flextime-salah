@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from django.db import transaction
 from django.db.models import Count, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import exceptions
 
 from accounts.models import User
 from calendars.models import Calendar, CalendarAccess
+
+# token_urlsafe(16) always produces 22 URL-safe characters.
+SHARE_TOKEN_LENGTH = 22
 
 
 @transaction.atomic
@@ -17,7 +21,17 @@ def get_or_create_calendar_for_user(user: User) -> Calendar:
 
 
 def get_calendar_by_share_token(share_token: str) -> Calendar:
-    return get_object_or_404(Calendar.objects.select_related("owner"), share_token=share_token)
+    calendars = Calendar.objects.select_related("owner")
+    calendar = calendars.filter(share_token=share_token).first()
+    if calendar is not None:
+        return calendar
+
+    # Public links use "<first>-<last>-<token>"; accept the slug as well as the raw token.
+    if len(share_token) > SHARE_TOKEN_LENGTH:
+        candidate = calendars.filter(share_token=share_token[-SHARE_TOKEN_LENGTH:]).first()
+        if candidate is not None and candidate.share_slug == share_token:
+            return candidate
+    raise Http404("Calendar not found")
 
 
 @transaction.atomic

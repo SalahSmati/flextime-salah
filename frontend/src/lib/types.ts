@@ -64,6 +64,8 @@ export type MyCalendar = {
 
 export type SharedCalendar = {
   owner: Person
+  shareSlug?: string
+  shareToken?: string
 }
 
 export type SlotInput = {

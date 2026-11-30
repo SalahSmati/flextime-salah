@@ -6,9 +6,9 @@ describe('navigation', () => {
     expect(navItems.find((item) => item.label === 'Other calendars')?.path).toBe('/othercalendars')
   })
 
-  it('resolves both calendar paths to the same label', () => {
+  it('resolves canonical and legacy paths to their labels', () => {
     expect(navLabelForPath('/othercalendars')).toBe('Other calendars')
-    expect(navLabelForPath('/calendars')).toBe('Other calendars')
     expect(navLabelForPath('/mycalendar')).toBe('My calendar')
+    expect(navLabelForPath('/calendars')).toBeNull()
   })
 })

@@ -53,6 +53,18 @@ def test_shared_calendar_resolve_creates_access(api_client):
 
 
 @pytest.mark.django_db
+def test_shared_calendar_resolves_named_slug(api_client):
+    owner = create_user(email="slugowner@example.com", first_name="John", last_name="Smith")
+    visitor = create_user(email="slugvisitor@example.com", first_name="Visitor", last_name="Slug")
+    api_client.force_authenticate(user=visitor)
+
+    resp = api_client.get(f"/api/v1/calendars/shared/{owner.calendar.share_slug}/")
+    assert resp.status_code == 200
+    assert resp.json()["owner"]["first_name"] == "John"
+    assert CalendarAccess.objects.filter(creator=owner, visitor=visitor).exists()
+
+
+@pytest.mark.django_db
 def test_shared_resolve_owner_does_not_create_access(api_client):
     owner = create_user(email="owner2@example.com", first_name="Owner", last_name="Two")
     api_client.force_authenticate(user=owner)
