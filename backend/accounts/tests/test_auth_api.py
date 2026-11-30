@@ -80,6 +80,23 @@ def test_signin_link_ignores_client_origin(api_client, settings):
 
 
 @pytest.mark.django_db
+def test_signin_email_has_branded_html_alternative(api_client, settings):
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    user = create_user(email="html@example.com", first_name="<b>Ada</b>", last_name="User")
+
+    api_client.post("/api/v1/auth/sign-in", {"email": user.email}, format="json")
+
+    message = mail.outbox[0]
+    assert message.alternatives[0][1] == "text/html"
+    html = message.alternatives[0][0]
+    assert "&lt;b&gt;Ada&lt;/b&gt;" in html
+    assert "<b>Ada</b>" not in html
+    assert "/auth/verify?token=" in html
+    assert "30 minutes" in html
+    assert "single use" in html
+
+
+@pytest.mark.django_db
 def test_inactive_user_token_is_not_consumed(api_client, settings):
     settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
     user = create_user(email="inactive@example.com", first_name="Inactive", last_name="User")

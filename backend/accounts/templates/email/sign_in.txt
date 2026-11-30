@@ -1,0 +1,15 @@
+Hi {{ first_name|default:"there" }},
+
+We received a request to sign in to your FlexTime account. Use the link below to continue.
+
+{{ verify_url }}
+
+Security details
+Requested for: {{ email }}
+Expires: in {{ expires_minutes }} minutes
+Usage: single use
+
+If you didn't request this sign-in, you can ignore this email. Your account remains secure.
+
+- FlexTime
+Automated message - please do not reply.

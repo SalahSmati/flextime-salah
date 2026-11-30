@@ -3,6 +3,10 @@ name: flextime-salah
 services:
   backend:
     build: ./backend
+    # backend/.env is excluded from the image by .dockerignore; load it here so
+    # SMTP settings (and other local config) reach the running container.
+    env_file:
+      - ./backend/.env
     environment:
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,backend
       SQLITE_DB_PATH: /app/data/db.sqlite3

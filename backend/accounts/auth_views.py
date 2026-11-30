@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.contrib.auth import login, logout
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
 from django.middleware.csrf import get_token
+from django.template.loader import render_to_string
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,7 +12,7 @@ from rest_framework.views import APIView
 from accounts.authentication import CsrfExemptSessionAuthentication
 from accounts.models import User
 from accounts.services import create_user
-from accounts.tokens import consume_sign_in_token, make_sign_in_token
+from accounts.tokens import SIGN_IN_MAX_AGE_MINUTES, consume_sign_in_token, make_sign_in_token
 
 
 def _frontend_base_url(request) -> str:
@@ -25,13 +26,20 @@ def _frontend_base_url(request) -> str:
 
 def _send_sign_in_email(*, request, user: User, token: str) -> None:
     verify_url = f"{_frontend_base_url(request)}/auth/verify?token={token}"
-    subject = "Your FlexTime sign-in link"
-    message = (
-        f"Hi {user.first_name},\n\n"
-        f"Use this link to sign in to FlexTime:\n{verify_url}\n\n"
-        "This link expires in 30 minutes."
+    context = {
+        "first_name": user.first_name,
+        "email": user.email,
+        "verify_url": verify_url,
+        "expires_minutes": SIGN_IN_MAX_AGE_MINUTES,
+    }
+    email = EmailMultiAlternatives(
+        subject="Your FlexTime sign-in link",
+        body=render_to_string("email/sign_in.txt", context),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=[user.email],
     )
-    send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+    email.attach_alternative(render_to_string("email/sign_in.html", context), "text/html")
+    email.send(fail_silently=False)
 
 
 class AuthMeView(APIView):
